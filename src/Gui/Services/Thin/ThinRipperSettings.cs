@@ -153,6 +153,14 @@ public class ThinRipperSettings : IRipperSettings
         UpdateRemoteConfig(new Config { Sites = patch });
     }
 
+    public IReadOnlyList<SkipRule> SkipRules => _config.SkipRules;
+
+    public void SetSkipRules(IReadOnlyList<SkipRule> rules)
+    {
+        _config.SkipRules = rules.ToList();
+        UpdateRemoteConfig(new Config { SkipRules = _config.SkipRules });
+    }
+
     public async Task<IReadOnlyList<string>> GetKnownSiteNames(CancellationToken cancellationToken = default)
     {
         if (!_initialized)

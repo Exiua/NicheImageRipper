@@ -259,6 +259,11 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
             existingConfig.SaveUnfinishedUrls = config.SaveUnfinishedUrls.Value;
         }
 
+        if (config.SkipRules is not null)
+        {
+            existingConfig.SkipRules = config.SkipRules;
+        }
+
         if (config.Sites is not null)
         {
             // Edit a copy and swap it in: rips in progress may be reading the current dictionary

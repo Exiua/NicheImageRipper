@@ -33,6 +33,12 @@ public interface IRipperSettings : IAsyncInitialization
     /// <summary>Replaces all per-site configs; sites missing from <paramref name="sites"/> are removed.</summary>
     public void SetSites(IReadOnlyDictionary<string, SiteConfig> sites);
 
+    /// <summary>Current skip rules. Treat as read-only; use <see cref="SetSkipRules"/>.</summary>
+    public IReadOnlyList<SkipRule> SkipRules { get; }
+
+    /// <summary>Replaces all skip rules.</summary>
+    public void SetSkipRules(IReadOnlyList<SkipRule> rules);
+
     /// <summary>Parser names that can be given a site config.</summary>
     public Task<IReadOnlyList<string>> GetKnownSiteNames(CancellationToken cancellationToken = default);
 

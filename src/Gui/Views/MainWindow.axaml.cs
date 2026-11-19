@@ -83,6 +83,7 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
         {
             ViewModel!.ShowConfirmationDialog.RegisterHandler((vm) => DoShowDialogAsync(vm)).DisposeWith(disposables);
             ViewModel!.ShowSiteConfigDialog.RegisterHandler(DoShowSiteConfigDialogAsync).DisposeWith(disposables);
+            ViewModel!.ShowSkipRulesDialog.RegisterHandler(DoShowSkipRulesDialogAsync).DisposeWith(disposables);
             ViewModel!.ShowUnfinishedUrlsDialog.RegisterHandler(DoShowUnfinishedUrlsDialogAsync).DisposeWith(disposables);
             ViewModel!.ShowCurrentRipFilesDialog.RegisterHandler(DoShowCurrentRipFilesDialogAsync).DisposeWith(disposables);
         });
@@ -365,6 +366,16 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
     private async Task DoShowSiteConfigDialogAsync(IInteractionContext<SiteConfigEditorViewModel, bool> interaction)
     {
         var dialog = new SiteConfigWindow
+        {
+            DataContext = interaction.Input
+        };
+        var result = await dialog.ShowDialog<bool?>(this);
+        interaction.SetOutput(result ?? false);
+    }
+
+    private async Task DoShowSkipRulesDialogAsync(IInteractionContext<SkipRulesEditorViewModel, bool> interaction)
+    {
+        var dialog = new SkipRulesWindow
         {
             DataContext = interaction.Input
         };

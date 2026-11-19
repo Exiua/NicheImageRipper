@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NicheImageRipper.Core.Enums;
@@ -116,6 +117,13 @@ public class FullRipperSettings : IRipperSettings
     {
         // The setter re-wraps with a case-insensitive comparer
         Config.Sites = new Dictionary<string, SiteConfig>(sites, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public IReadOnlyList<SkipRule> SkipRules => Config.SkipRules;
+
+    public void SetSkipRules(IReadOnlyList<SkipRule> rules)
+    {
+        Config.SkipRules = rules.ToList();
     }
 
     public Task<IReadOnlyList<string>> GetKnownSiteNames(CancellationToken cancellationToken = default)

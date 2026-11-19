@@ -326,6 +326,15 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
             return await handler.HandleAsync(response, url, link, generatingManually, context, cancellationToken);
         }
 
+        // User-defined rules only apply when no site-specific handler took the response
+        var skipRule = Configuration.Config.Instance.SkipRules
+                                    .FirstOrDefault(r => r.IsMatch(response.StatusCode, url, context.SiteName));
+        if (skipRule is not null)
+        {
+            context.Logger.Information("Skipping {URL} (skip rule '{RuleName}')", url, skipRule.Name);
+            return DownloadResult.SkipNotAFailure($"Status code {response.StatusCode} matched skip rule '{skipRule.Name}'");
+        }
+
         if (!KnownStatusCodes.Contains(response.StatusCode))
         {
             context.Logger.Warning("Unhandled status code: {ResponseStatusCode}", response.StatusCode);

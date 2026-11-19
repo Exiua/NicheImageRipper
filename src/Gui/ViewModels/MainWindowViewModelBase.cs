@@ -386,6 +386,12 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         private set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
+    public int SkipRuleCount
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
     /// <summary>Thin client: connected to the backend. Always false in full mode.</summary>
     public bool Active
     {
@@ -426,9 +432,11 @@ public abstract class MainWindowViewModelBase : ViewModelBase
     public ReactiveCommand<CancellationToken, Unit> SkipCurrentFileCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> ViewCurrentRipFilesCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> EditSiteConfigsCommand { get; }
+    public ReactiveCommand<Unit, Unit> EditSkipRulesCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> CheckForUpdatesCommand { get; }
     public Interaction<ConfirmationViewModel, ConfirmationViewModel?> ShowConfirmationDialog { get; } = new();
     public Interaction<SiteConfigEditorViewModel, bool> ShowSiteConfigDialog { get; } = new();
+    public Interaction<SkipRulesEditorViewModel, bool> ShowSkipRulesDialog { get; } = new();
     /// <summary>Returns the full path of the URL list to load, or null if cancelled.</summary>
     public Interaction<UnfinishedUrlsViewModel, string?> ShowUnfinishedUrlsDialog { get; } = new();
     public Interaction<CurrentRipFilesViewModel, Unit> ShowCurrentRipFilesDialog { get; } = new();
@@ -481,6 +489,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         SkipCurrentFileCommand = ReactiveCommand.CreateFromTask<CancellationToken>(SkipCurrentFile);
         ViewCurrentRipFilesCommand = ReactiveCommand.CreateFromTask<CancellationToken>(ViewCurrentRipFiles);
         EditSiteConfigsCommand = ReactiveCommand.CreateFromTask<CancellationToken>(EditSiteConfigs);
+        EditSkipRulesCommand = ReactiveCommand.CreateFromTask(EditSkipRules);
         CheckForUpdatesCommand = ReactiveCommand.CreateFromTask<CancellationToken>(CheckForUpdates);
         UrlQueue = new ObservableCollection<string>([]);
         History = new ObservableCollection<HistoryEntry>([]);
@@ -545,6 +554,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
             CloseFlareSolverrSession = RipperSettings.CloseFlareSolverrSession;
             CSWebDriverUri = RipperSettings.CSWebDriverUri;
             SiteConfigCount = RipperSettings.Sites.Count;
+            SkipRuleCount = RipperSettings.SkipRules.Count;
         }
         finally
         {
@@ -594,6 +604,26 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         RipperSettings.SetSites(editor.BuildSiteConfigs());
         SiteConfigCount = RipperSettings.Sites.Count;
         Notify("Site configs updated", "Site Configs", NotificationType.Success);
+    }
+
+    private async Task EditSkipRules()
+    {
+        if (IsThinClient && !Active)
+        {
+            Notify("Connect to the backend before editing skip rules", "Skip Rules", NotificationType.Warning);
+            return;
+        }
+
+        var editor = new SkipRulesEditorViewModel(RipperSettings.SkipRules);
+        var saved = await ShowSkipRulesDialog.Handle(editor);
+        if (!saved)
+        {
+            return;
+        }
+
+        RipperSettings.SetSkipRules(editor.BuildSkipRules());
+        SkipRuleCount = RipperSettings.SkipRules.Count;
+        Notify("Skip rules updated", "Skip Rules", NotificationType.Success);
     }
 
     private async Task CheckForUpdates(CancellationToken cancellationToken = default)

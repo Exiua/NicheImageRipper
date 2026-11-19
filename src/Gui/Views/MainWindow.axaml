@@ -309,7 +309,7 @@
                         <ScrollViewer>
                             <StackPanel MaxWidth="640" HorizontalAlignment="Left">
                                 <TextBlock Classes="section" Text="Downloading" />
-                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
                                     <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="Save location" />
                                     <TextBlock Grid.Row="0" Grid.Column="1" Classes="value" Text="{Binding SavePath}"
                                                TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SavePath}" />
@@ -329,10 +329,15 @@
                                              x:Name="RetryDelayTextBox" Text="{Binding RetryDelayDisplay}" LostFocus="ValidateNumericValue" />
                                     <TextBlock Grid.Row="5" Grid.Column="0" Classes="label" Text="Skip failed downloads" />
                                     <ToggleSwitch Grid.Row="5" Grid.Column="1" Classes="value" IsChecked="{Binding SkipFailedDownloads}" />
-                                    <TextBlock Grid.Row="6" Grid.Column="0" Classes="label" Text="Remove duplicate files" />
-                                    <ToggleSwitch Grid.Row="6" Grid.Column="1" Classes="value" IsChecked="{Binding RemoveDuplicates}" />
-                                    <TextBlock Grid.Row="7" Grid.Column="0" Classes="label" Text="Run post-process script" />
-                                    <ToggleSwitch Grid.Row="7" Grid.Column="1" Classes="value" IsChecked="{Binding RunPostProcessScript}"
+                                    <TextBlock Grid.Row="6" Grid.Column="0" Classes="label" Text="Skip rules" />
+                                    <TextBlock Grid.Row="6" Grid.Column="1" Classes="value"
+                                               Text="{Binding SkipRuleCount, StringFormat='{}{0} rule(s)'}"
+                                               ToolTip.Tip="Skip downloads that fail with matching HTTP errors (e.g. URL contains x and status is 403) instead of retrying them" />
+                                    <Button Grid.Row="6" Grid.Column="2" Classes="value" Margin="8,6,0,6" Command="{Binding EditSkipRulesCommand}">Edit…</Button>
+                                    <TextBlock Grid.Row="7" Grid.Column="0" Classes="label" Text="Remove duplicate files" />
+                                    <ToggleSwitch Grid.Row="7" Grid.Column="1" Classes="value" IsChecked="{Binding RemoveDuplicates}" />
+                                    <TextBlock Grid.Row="8" Grid.Column="0" Classes="label" Text="Run post-process script" />
+                                    <ToggleSwitch Grid.Row="8" Grid.Column="1" Classes="value" IsChecked="{Binding RunPostProcessScript}"
                                                   ToolTip.Tip="Runs each site's post-process script (set under Sites) after a rip completes" />
                                 </Grid>
                             </StackPanel>

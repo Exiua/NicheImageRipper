@@ -31,6 +31,9 @@ public class Config : IValidatableObject
     public string? CSWebDriverUri { get; set; }
     public bool? SaveUnfinishedUrls { get; set; }
 
+    /// <summary>Replaces all skip rules.</summary>
+    public List<SkipRule>? SkipRules { get; set; }
+
     /// <summary>Per-site configs to replace. A null value removes that site's config.</summary>
     public Dictionary<string, SiteConfig?>? Sites { get; set; }
 
@@ -46,6 +49,14 @@ public class Config : IValidatableObject
         {
             yield return new ValidationResult("Must be an absolute http(s) URI, or empty to disable it.",
                 [nameof(CSWebDriverUri)]);
+        }
+
+        for (var i = 0; i < (SkipRules?.Count ?? 0); i++)
+        {
+            if (SkipRules![i].Validate() is { } error)
+            {
+                yield return new ValidationResult($"Rule {i + 1}: {error}", [nameof(SkipRules)]);
+            }
         }
     }
 

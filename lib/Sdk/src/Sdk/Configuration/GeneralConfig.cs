@@ -28,6 +28,12 @@ public class GeneralConfig
     public string CSWebDriverUri { get; set; } = "";
     public bool SaveUnfinishedUrls { get; set; } = true;
 
+    /// <summary>
+    ///     User-defined rules for skipping downloads that fail with an HTTP error. Replace the whole list rather than
+    ///     mutating it: rips in progress read it on each failure.
+    /// </summary>
+    public List<SkipRule> SkipRules { get; set; } = [];
+
     /// <summary>Per-site settings keyed by IHtmlParser.ParserName.</summary>
     public Dictionary<string, SiteConfig> Sites
     {

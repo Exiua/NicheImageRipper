@@ -1,0 +1,94 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:NicheImageRipper.Gui.ViewModels"
+        mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="500"
+        x:Class="NicheImageRipper.Gui.Views.SkipRulesWindow"
+        x:DataType="vm:SkipRulesEditorViewModel"
+        Title="Skip Rules"
+        WindowStartupLocation="CenterOwner"
+        Width="900" Height="500" MinWidth="700" MinHeight="350">
+
+    <Design.DataContext>
+        <vm:SkipRulesEditorViewModel />
+    </Design.DataContext>
+
+    <Grid ColumnDefinitions="220,*" RowDefinitions="*,Auto" Margin="15">
+        <!-- Rule list -->
+        <DockPanel Grid.Row="0" Grid.Column="0" Margin="0,0,15,0">
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="5" Margin="0,10,0,0">
+                <Button Command="{Binding AddRuleCommand}">Add</Button>
+                <Button Command="{Binding RemoveRuleCommand}">Remove</Button>
+            </StackPanel>
+            <ListBox ItemsSource="{Binding Rules}" SelectedItem="{Binding SelectedRule}"
+                     BorderThickness="1" BorderBrush="Gray">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SkipRuleViewModel">
+                        <TextBlock Text="{Binding DisplayName}" Opacity="{Binding ListOpacity}" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </DockPanel>
+
+        <!-- Selected rule editor -->
+        <TextBlock Grid.Row="0" Grid.Column="1" IsVisible="{Binding !HasSelectedRule}"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="Gray" TextWrapping="Wrap"
+                   Text="Add a rule to skip downloads that fail with matching HTTP errors instead of retrying them." />
+        <ScrollViewer Grid.Row="0" Grid.Column="1" IsVisible="{Binding HasSelectedRule}">
+            <StackPanel DataContext="{Binding SelectedRule}" x:DataType="vm:SkipRuleViewModel"
+                        Spacing="8" Margin="0,0,15,0">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <TextBlock Grid.Column="0" Text="Name:" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <TextBox Grid.Column="1" Text="{Binding Name}" />
+                    <CheckBox Grid.Column="2" Margin="15,0,0,0" IsChecked="{Binding Enabled}">Enabled</CheckBox>
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="Skip when" VerticalAlignment="Center" />
+                    <ComboBox ItemsSource="{x:Static vm:SkipRuleViewModel.MatchModes}" SelectedItem="{Binding Match}"
+                              MinWidth="80" />
+                    <TextBlock Text="of these conditions hold:" VerticalAlignment="Center" />
+                </StackPanel>
+
+                <ItemsControl ItemsSource="{Binding Conditions}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Spacing="5" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SkipRuleConditionViewModel">
+                            <Grid ColumnDefinitions="Auto,130,120,*,Auto" ColumnSpacing="6">
+                                <CheckBox Grid.Column="0" IsChecked="{Binding Negate}"
+                                          ToolTip.Tip="Invert this condition">Not</CheckBox>
+                                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch"
+                                          ItemsSource="{x:Static vm:SkipRuleConditionViewModel.Fields}"
+                                          SelectedItem="{Binding Field}" />
+                                <ComboBox Grid.Column="2" HorizontalAlignment="Stretch"
+                                          ItemsSource="{x:Static vm:SkipRuleConditionViewModel.Operators}"
+                                          SelectedItem="{Binding Operator}" />
+                                <TextBox Grid.Column="3" Text="{Binding Value}" PlaceholderText="{Binding ValuePlaceholder}" />
+                                <Button Grid.Column="4" Command="{Binding RemoveCommand}">Remove</Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Command="{Binding AddConditionCommand}">Add condition</Button>
+
+                <TextBlock Foreground="Gray" FontSize="12" TextWrapping="Wrap" Margin="0,10,0,0"
+                           Text="Text comparisons ignore case. StatusCode Equals takes a list of codes and ranges (403, 404, 500-599); other operators compare the code as text. A matched download is skipped without being retried or counted as a failure. Rules only apply when the site doesn't handle the error itself, and only to plain HTTP downloads." />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Footer -->
+        <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="0,15,0,0">
+            <TextBlock Grid.Column="0" Text="{Binding ErrorMessage}" Foreground="IndianRed"
+                       TextWrapping="Wrap" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                <Button Click="Save" IsDefault="True">Save</Button>
+                <Button Click="Cancel" IsCancel="True">Cancel</Button>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>
