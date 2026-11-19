@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!-- Local scratch space. Only this file is committed; put OutputType, references and packages
+         in Scratch.local.props (gitignored). Without it, this builds as an empty library. -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <Import Project="Scratch.local.props" Condition="Exists('Scratch.local.props')" />
+</Project>

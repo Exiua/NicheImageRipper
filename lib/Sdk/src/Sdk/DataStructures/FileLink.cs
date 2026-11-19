@@ -217,6 +217,13 @@ public partial class FileLink
                     preserveSeparators: filenameCleaning == FilenameCleaning.PreserveSubdirectories);
                 filename = cleaned == "" ? FinalizeFilename(url, "", wasCleanedToEmpty: true) : cleaned;
             }
+            else if (filename != "")
+            {
+                // Uncleaned filenames come from the site (and the unescape above can bring back separators), so they
+                // mustn't be able to escape the rip folder
+                var sanitized = FilesystemUtility.SanitizeRelativePath(filename);
+                filename = sanitized == "" ? FinalizeFilename(url, "", wasCleanedToEmpty: true) : sanitized;
+            }
 
             return filename;
         }

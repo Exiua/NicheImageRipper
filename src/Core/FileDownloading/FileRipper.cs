@@ -492,6 +492,7 @@ public class FileRipper : IDisposable
         {
             // Only remove the old file if no other item ended up with that name
             if (item.ReplacedFilename is { } replaced &&
+                FilesystemUtility.IsWithinDirectory(fullPath, replaced) &&
                 !plan.ExistingItems.Any(i => i.Key != item.Key && i.Filename == replaced) &&
                 !downloaded.Any(i => i.Filename == replaced))
             {
@@ -842,6 +843,15 @@ public class FileRipper : IDisposable
         }
 
         CurrentIndex = index;
+        // FileLink sanitizes filenames, but links loaded from saved queues or renamed later skip that
+        if (!FilesystemUtility.IsWithinDirectory(fullPath, link.Filename))
+        {
+            Logger.Error("Refusing to download {Url}: filename {Filename} is outside the rip folder", link.Url,
+                link.Filename);
+            downloadStats.FailedDownloads.Add(link.Url);
+            return;
+        }
+
         using var skipSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _fileSkipSources[index] = skipSource;
         var fileExistedBefore = File.Exists(Path.Combine(fullPath, link.Filename));

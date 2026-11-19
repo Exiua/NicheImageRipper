@@ -43,7 +43,7 @@ public sealed class YoutubeVideoDownloadStrategy : IFileDownloadStrategy
         return
         [
             "--force-overwrites", "--cookies", YoutubeCookiesFile,
-            "-P", parent, "-o", filename, link.Url,
+            "-P", parent, "-o", filename, "--", link.Url,
         ];
     }
 }

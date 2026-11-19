@@ -424,7 +424,8 @@ Workspace/
 .idea/
 scripts/
 TwiApi/
-/test/Scratch/
+/test/Scratch/*
+!/test/Scratch/Scratch.csproj
 
 # Custom files
 *.json

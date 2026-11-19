@@ -36,11 +36,11 @@ public static class YtDlpRunner
             ?
             [
                 "--force-overwrites", "-P", parent, "-o", filename,
-                "--add-headers", $"Referer:{link.Referer}", url,
+                "--add-headers", $"Referer:{link.Referer}", "--", url,
             ]
             :
             [
-                "--force-overwrites", "-P", parent, "-o", filename, url,
+                "--force-overwrites", "-P", parent, "-o", filename, "--", url,
             ];
 
         Logger.Debug("yt-dlp {cmd}", string.Join(" ", cmd));

@@ -50,7 +50,7 @@ public class YoutubeParser : HtmlParser, IHtmlParser, INormalizingHtmlParser
         var url = GivenUrl.Split("/").Take(4).Join('/');
 
         var metadataArgs = new SubprocessArgs("yt-dlp")
-                          .WithArgs("--flat-playlist", "--dump-single-json", "--encoding", "utf-8", url)
+                          .WithArgs("--flat-playlist", "--dump-single-json", "--encoding", "utf-8", "--", url)
                           .EnableOutputCapture()
                           .EnableErrorCapture();
         var (exitCode, output, error) = await RunSubprocess(metadataArgs, cancellationToken: cancellationToken);

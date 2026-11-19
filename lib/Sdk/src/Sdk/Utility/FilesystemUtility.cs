@@ -64,6 +64,36 @@ public static class FilesystemUtility
     }
 
     /// <summary>
+    ///     Make a (possibly remote-supplied) relative path safe to combine with a directory: separators are normalized
+    ///     to <c>/</c>, and empty, <c>.</c> and <c>..</c> segments are dropped along with <c>:</c> (so drive letters and
+    ///     roots can't make it absolute). Unlike <see cref="CleanPathStem"/>, the segments are otherwise left as is.
+    /// </summary>
+    /// <param name="path">The relative path to sanitize</param>
+    /// <returns>The sanitized relative path, or <c>""</c> if nothing is left</returns>
+    public static string SanitizeRelativePath(string path)
+    {
+        var segments = path.Replace(":", "")
+                           .Split(['/', '\\'])
+                           .Where(segment => segment is not ("" or "." or ".."));
+        return string.Join('/', segments);
+    }
+
+    /// <summary>
+    ///     Check whether <paramref name="relativePath"/>, combined with <paramref name="directory"/>, stays inside
+    ///     <paramref name="directory"/>.
+    /// </summary>
+    public static bool IsWithinDirectory(string directory, string relativePath)
+    {
+        var root = Path.GetFullPath(directory);
+        var full = Path.GetFullPath(Path.Combine(root, relativePath));
+        var relative = Path.GetRelativePath(root, full);
+        return relative != ".." &&
+               !relative.StartsWith($"..{Path.DirectorySeparatorChar}") &&
+               !relative.StartsWith($"..{Path.AltDirectorySeparatorChar}") &&
+               !Path.IsPathRooted(relative);
+    }
+
+    /// <summary>
     ///     Clean a directory name by running it through <see cref="CleanPathStem"/>, falling back to a random guid
     ///     if the input is blank or cleans down to nothing, and truncating if it exceeds <paramref name="maxLength"/>.
     /// </summary>
