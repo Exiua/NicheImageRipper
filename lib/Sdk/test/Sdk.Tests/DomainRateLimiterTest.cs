@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
 using NicheImageRipper.Sdk.SiteParsing;
 
 namespace NicheImageRipper.Sdk.Tests;
@@ -73,5 +75,64 @@ public class DomainRateLimiterTest
 
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => DomainRateLimiter.WaitAsync(url, cts.Token));
+    }
+
+    [Fact]
+    public async Task ThrottlingPausesTheDomainForRetryAfter()
+    {
+        var pause = TimeSpan.FromMilliseconds(250);
+        DomainRateLimiter.ReportThrottled(new Uri($"https://cdn.{TestRateLimitRule.Domain}/"), pause);
+
+        var stopwatch = Stopwatch.StartNew();
+        await DomainRateLimiter.WaitAsync($"https://{TestRateLimitRule.Domain}/", TestContext.Current.CancellationToken);
+
+        Assert.True(stopwatch.Elapsed >= pause - TimeSpan.FromMilliseconds(20), $"Elapsed {stopwatch.Elapsed}");
+    }
+
+    [Fact]
+    public async Task ThrottlingStretchesTheInterval()
+    {
+        DomainRateLimiter.ReportThrottled(new Uri($"https://{TestRateLimitRule.Domain}/"), TimeSpan.FromMilliseconds(1));
+
+        var stopwatch = Stopwatch.StartNew();
+        // Interval is now 2w: starts at ~0, 0, 2w
+        for (var i = 0; i < 3; i++)
+        {
+            await DomainRateLimiter.WaitAsync($"https://{TestRateLimitRule.Domain}/{i}",
+                TestContext.Current.CancellationToken);
+        }
+
+        Assert.True(stopwatch.Elapsed >= TestRateLimitRule.Window * 2 - TimeSpan.FromMilliseconds(20),
+            $"Elapsed {stopwatch.Elapsed}");
+    }
+
+    [Fact]
+    public async Task HandlerReportsTooManyRequests()
+    {
+        var pause = TimeSpan.FromMilliseconds(250);
+        using var client = new HttpClient(new RateLimitingHandler(new StubHandler(() =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            response.Headers.RetryAfter = new RetryConditionHeaderValue(pause);
+            return response;
+        })));
+        var url = $"https://{TestRateLimitRule.Domain}/";
+
+        (await client.GetAsync(url, TestContext.Current.CancellationToken)).Dispose();
+        var stopwatch = Stopwatch.StartNew();
+        (await client.GetAsync(url, TestContext.Current.CancellationToken)).Dispose();
+
+        Assert.True(stopwatch.Elapsed >= pause - TimeSpan.FromMilliseconds(20), $"Elapsed {stopwatch.Elapsed}");
+    }
+
+    private sealed class StubHandler(Func<HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
+                                                               CancellationToken cancellationToken)
+        {
+            var response = respond();
+            response.RequestMessage = request;
+            return Task.FromResult(response);
+        }
     }
 }
