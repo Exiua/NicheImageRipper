@@ -7,12 +7,15 @@ using OpenQA.Selenium;
 using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.NHentai;
+
 public partial class NHentaiParser : HtmlParser, IHtmlParser
 {
     public static string ParserName => "nhentai";
     public static string[] SupportedUrls { get; } = ["https://nhentai.net"];
 
-    public NHentaiParser(WebDriver driver,  Dictionary<string, string> requestHeaders, FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver,  requestHeaders, IHtmlParser.GetFilenameScheme<NHentaiParser>(filenameScheme))
+    public NHentaiParser(WebDriver driver, Dictionary<string, string> requestHeaders,
+                         FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, requestHeaders,
+        IHtmlParser.GetFilenameScheme<NHentaiParser>(filenameScheme))
     {
     }
 
@@ -38,9 +41,11 @@ public partial class NHentaiParser : HtmlParser, IHtmlParser
         await LazyLoad(lazyLoadArgs, cancellationToken);
         var soup = await Soupify(cancellationToken: cancellationToken);
         var dirName = soup.SelectSingleNodeOrThrow("//h1[@class='title']").InnerText;
-        var thumbnails = soup.SelectSingleNodeOrThrow("//div[@class='thumbs']").SelectNodesOrThrow(".//img").Select(img => img.GetNullableAttributeValue("data-src")).ToList();
+        var thumbnails = soup.SelectSingleNodeOrThrow("//div[@class='thumbs']").SelectNodesOrThrow(".//img")
+                             .Select(img => img.GetNullableAttributeValue("data-src")).ToList();
         var images = thumbnails.Where(thumb => !string.IsNullOrEmpty(thumb)) // Remove nulls
-        .Select(thumb => NHentaiRegex().Replace(thumb!, "i7.")).Select(newThumb => newThumb.Replace("t.", ".")).ToStringFileLinkWrapperList();
+                               .Select(thumb => NHentaiRegex().Replace(thumb!, "i7."))
+                               .Select(newThumb => newThumb.Replace("t.", ".")).ToStringFileLinkWrapperList();
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);
     }
 
