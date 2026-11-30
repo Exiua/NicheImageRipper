@@ -110,9 +110,11 @@ public sealed class AppDataTest : IDisposable
     {
         AppData.WriteAllText("cookies.txt", "a much longer original value");
         using (var stream = AppData.OpenWrite("cookies.txt"))
-        using (var writer = new StreamWriter(stream))
         {
-            writer.Write("short");
+            using (var writer = new StreamWriter(stream))
+            {
+                writer.Write("short");
+            }
         }
 
         using var reader = new StreamReader(AppData.OpenRead("cookies.txt"));

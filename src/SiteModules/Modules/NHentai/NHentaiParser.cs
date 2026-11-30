@@ -13,8 +13,6 @@ namespace NicheImageRipper.SiteModules.Modules.NHentai;
 
 public partial class NHentaiParser : HtmlParser, IHtmlParser
 {
-    private const string UserAgent = "NicheImageRipper (+https://github.com/Exiua/NicheImageRipper)";
-
     public static string ParserName => "nhentai";
     public static string[] SupportedUrls { get; } = ["https://nhentai.net"];
 
@@ -37,7 +35,9 @@ public partial class NHentaiParser : HtmlParser, IHtmlParser
         var galleryId = GetGalleryId(GivenUrl) ??
                         throw new RipperException($"Unable to find a gallery id in {GivenUrl}");
         var apiKey = Config.GetSiteConfig(ParserName)?.Key;
-        using var client = new NHentaiClient(string.IsNullOrWhiteSpace(apiKey) ? null : apiKey, UserAgent);
+        // NHentaiUserAgentRule supplies the app User-Agent the API asks for
+        var userAgent = UserAgentRuleRegistry.Resolve("https://nhentai.net/api/v2", Config.UserAgent);
+        using var client = new NHentaiClient(string.IsNullOrWhiteSpace(apiKey) ? null : apiKey, userAgent);
 
         var gallery = EnsureSuccess(await client.GetGalleryAsync(galleryId, cancellationToken: cancellationToken),
             $"gallery {galleryId}");
