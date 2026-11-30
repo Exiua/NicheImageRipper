@@ -39,4 +39,19 @@ Every method returns a `GetResponse<T>` instead of throwing on HTTP or deseriali
 optional: without one only public endpoints work, at lower rate limits. The API asks for a descriptive `User-Agent`,
 which can be passed to the constructor.
 
-The nhentai parser currently scrapes the site instead, so this client isn't used yet.
+## Rate Limiting
+
+Each endpoint is paced to the limits documented in its "Rate limits" section of the API docs, using the API-key tier
+when a key is set (e.g. gallery details: 20/min anonymous, 45/min with a key). The budgets are shared by every client
+in the process, since nhentai counts them per IP and per key owner, so methods may wait before sending.
+
+On a `429` the client waits out the response's `Retry-After` (nhentai sends one; without it, it backs off
+exponentially from 10 seconds), pausing that endpoint for every caller, then retries. After `maxRateLimitRetries`
+retries (3 by default) it returns a `RateLimited` response with `RetryAfter` set. No wait is longer than 5 minutes.
+
+The CDN that serves page images isn't covered here. The nhentai parser paces it with a domain rate limit rule.
+
+## Usage
+
+The nhentai parser uses this client to get a gallery's pages, building image URLs from `GetCdnConfigAsync`'s servers
+and each page's `path`, as the docs require.

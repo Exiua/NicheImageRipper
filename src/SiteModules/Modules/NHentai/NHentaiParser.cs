@@ -1,17 +1,25 @@
 using System.Text.RegularExpressions;
+using NHentaiApi;
+using NHentaiApi.Models;
+using NHentaiApi.Models.Responses;
 using NicheImageRipper.Sdk.Common.ExtensionMethods;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Enums;
+using NicheImageRipper.Sdk.Exceptions;
 using NicheImageRipper.Sdk.SiteParsing;
-using OpenQA.Selenium;
 using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.NHentai;
 
 public partial class NHentaiParser : HtmlParser, IHtmlParser
 {
+    private const string UserAgent = "NicheImageRipper (+https://github.com/Exiua/NicheImageRipper)";
+
     public static string ParserName => "nhentai";
     public static string[] SupportedUrls { get; } = ["https://nhentai.net"];
+
+    // Everything comes from the API
+    protected override bool RequiresNavigation => false;
 
     public NHentaiParser(WebDriver driver, Dictionary<string, string> requestHeaders,
                          FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, requestHeaders,
@@ -20,35 +28,70 @@ public partial class NHentaiParser : HtmlParser, IHtmlParser
     }
 
     /// <summary>
-    ///     Parses the HTML for nhentai.net and extracts the relevant information necessary for downloading images from the site
+    ///     Gets a gallery's pages from the nhentai API. Uses the API key from the site config when there is one, for
+    ///     higher rate limits; the client paces requests to the documented limits and backs off on 429s.
     /// </summary>
     /// <returns>A RipInfo object containing the image links and the directory name</returns>
     public override async Task<RipInfo> Parse(CancellationToken cancellationToken = default)
     {
-        var lazyLoadArgs = new LazyLoadArgs
-        {
-            ScrollBy = true,
-            Increment = 1250
-        };
-        await LazyLoad(lazyLoadArgs, cancellationToken);
-        var btn = Driver.TryFindElement(By.Id("show-all-images-button"));
-        if (btn is not null)
-        {
-            Driver.ExecuteScript("arguments[0].scrollIntoView();", btn);
-            btn.Click();
-        }
+        var galleryId = GetGalleryId(GivenUrl) ??
+                        throw new RipperException($"Unable to find a gallery id in {GivenUrl}");
+        var apiKey = Config.GetSiteConfig(ParserName)?.Key;
+        using var client = new NHentaiClient(string.IsNullOrWhiteSpace(apiKey) ? null : apiKey, UserAgent);
 
-        await LazyLoad(lazyLoadArgs, cancellationToken);
-        var soup = await Soupify(cancellationToken: cancellationToken);
-        var dirName = soup.SelectSingleNodeOrThrow("//h1[@class='title']").InnerText;
-        var thumbnails = soup.SelectSingleNodeOrThrow("//div[@class='thumbs']").SelectNodesOrThrow(".//img")
-                             .Select(img => img.GetNullableAttributeValue("data-src")).ToList();
-        var images = thumbnails.Where(thumb => !string.IsNullOrEmpty(thumb)) // Remove nulls
-                               .Select(thumb => NHentaiRegex().Replace(thumb!, "i7."))
-                               .Select(newThumb => newThumb.Replace("t.", ".")).ToStringFileLinkWrapperList();
+        var gallery = EnsureSuccess(await client.GetGalleryAsync(galleryId, cancellationToken: cancellationToken),
+            $"gallery {galleryId}");
+        var cdn = EnsureSuccess(await client.GetCdnConfigAsync(cancellationToken), "CDN servers");
+        var images = GetImageUrls(gallery, cdn).ToStringFileLinkWrapperList();
+        Logger.Debug("Gallery {GalleryId} has {Count} pages", galleryId, images.Count);
+
+        var dirName = gallery.Title?.English ?? gallery.Title?.Pretty ?? galleryId.ToString();
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);
     }
 
-    [GeneratedRegex(@"t\d\.")]
-    private static partial Regex NHentaiRegex();
+    /// <summary>The gallery id in a gallery or reader URL, e.g. <c>https://nhentai.net/g/123456/7/</c>.</summary>
+    public static int? GetGalleryId(string url)
+    {
+        var match = GalleryIdRegex().Match(url);
+        return match.Success && int.TryParse(match.Groups[1].Value, out var id) ? id : null;
+    }
+
+    /// <summary>
+    ///     Full page image URLs: a CDN server plus each page's path, as the API docs require; paths must not be
+    ///     altered and servers must not be hardcoded. Pages are spread across the servers.
+    /// </summary>
+    public static List<string> GetImageUrls(Gallery gallery, CdnConfig cdn)
+    {
+        if (cdn.ImageServers.Count == 0)
+        {
+            throw new RipperException("The nhentai API listed no image servers");
+        }
+
+        return gallery.Pages
+                      .OrderBy(page => page.Number)
+                      .Where(page => !string.IsNullOrEmpty(page.Path))
+                      .Select((page, i) =>
+                          $"{cdn.ImageServers[i % cdn.ImageServers.Count].TrimEnd('/')}/{page.Path!.TrimStart('/')}")
+                      .ToList();
+    }
+
+    private T EnsureSuccess<T>(GetResponse<T> response, string what)
+    {
+        if (response.IsSuccess)
+        {
+            return response.Data!;
+        }
+
+        if (response.IsRateLimited)
+        {
+            throw new RipperException(
+                $"Still rate limited by the nhentai API after retrying while getting {what}; retry after {response.RetryAfter}");
+        }
+
+        Logger.Error(response.Exception, "nhentai API error getting {What}: {Message}", what, response.Message);
+        throw new RipperException($"Unable to get {what} from the nhentai API: {response.Message}");
+    }
+
+    [GeneratedRegex(@"nhentai\.net/g/(\d+)")]
+    private static partial Regex GalleryIdRegex();
 }

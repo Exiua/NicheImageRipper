@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -6,6 +6,7 @@ using System.Text.Json;
 using NHentaiApi.Models;
 using NHentaiApi.Models.Requests;
 using NHentaiApi.Models.Responses;
+using NHentaiApi.RateLimiting;
 
 namespace NHentaiApi;
 
@@ -13,9 +14,23 @@ public class NHentaiClient : IDisposable
 {
     private const string BaseUrl = "https://nhentai.net/api/v2/";
 
-    public const string DefaultUserAgent = "NHentaiApi/0.2.0 (+https://github.com/Exiua/NicheImageRipper)";
+    public const string DefaultUserAgent = "NHentaiApi/0.3.0 (+https://github.com/Exiua/NicheImageRipper)";
+
+    public const int DefaultMaxRateLimitRetries = 3;
+
+    /// <summary>
+    /// Backoff after a 429 that came without Retry-After, doubled on each retry.
+    /// </summary>
+    private static readonly TimeSpan FallbackBackoff = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Upper bound on a single backoff, so a huge Retry-After can't stall a caller indefinitely.
+    /// </summary>
+    private static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(5);
 
     private readonly HttpClient _httpClient;
+    private readonly bool _authenticated;
+    private readonly int _maxRateLimitRetries;
 
     private bool _disposed;
 
@@ -23,33 +38,51 @@ public class NHentaiClient : IDisposable
     /// API key from the nhentai account settings. Without one, only public endpoints work, at lower rate limits.
     /// </param>
     /// <param name="userAgent">The API asks for <c>AppName/version (contact or project URL)</c>.</param>
-    public NHentaiClient(string? apiKey = null, string userAgent = DefaultUserAgent)
+    /// <param name="maxRateLimitRetries">
+    /// How many times to retry a request that got 429 Too Many Requests, after waiting out its Retry-After.
+    /// Once exhausted, the response is <see cref="GetResult.RateLimited"/>.
+    /// </param>
+    /// <remarks>
+    /// Requests are also paced to each endpoint's documented rate limits (the API-key tier when
+    /// <paramref name="apiKey"/> is set), shared by every client in the process, so methods may wait before sending.
+    /// </remarks>
+    public NHentaiClient(string? apiKey = null, string userAgent = DefaultUserAgent,
+                         int maxRateLimitRetries = DefaultMaxRateLimitRetries)
+        : this(new HttpClientHandler(), apiKey, userAgent, maxRateLimitRetries)
     {
-        _httpClient = new HttpClient { BaseAddress = new Uri(BaseUrl) };
+    }
+
+    internal NHentaiClient(HttpMessageHandler handler, string? apiKey, string userAgent, int maxRateLimitRetries)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxRateLimitRetries);
+        _httpClient = new HttpClient(handler) { BaseAddress = new Uri(BaseUrl) };
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
         if (apiKey is not null)
         {
             _httpClient.DefaultRequestHeaders.Add("Authorization", $"Key {apiKey}");
         }
+
+        _authenticated = apiKey is not null;
+        _maxRateLimitRetries = maxRateLimitRetries;
     }
 
     #region General
 
     public Task<GetResponse<ApiInfo>> GetApiInfoAsync(CancellationToken cancellationToken = default) =>
         // The root is served without the trailing slash; with it, the API redirects
-        SendAsync<ApiInfo>(HttpMethod.Get, BaseUrl.TrimEnd('/'), cancellationToken: cancellationToken);
+        SendAsync<ApiInfo>(null, HttpMethod.Get, BaseUrl.TrimEnd('/'), cancellationToken: cancellationToken);
 
     /// <summary>
     /// Gets the image and thumbnail servers that gallery media paths are served from.
     /// </summary>
     public Task<GetResponse<CdnConfig>> GetCdnConfigAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<CdnConfig>(HttpMethod.Get, "cdn", cancellationToken: cancellationToken);
+        SendAsync<CdnConfig>(null, HttpMethod.Get, "cdn", cancellationToken: cancellationToken);
 
     /// <summary>
     /// Gets the CDN servers and the current site announcement.
     /// </summary>
     public Task<GetResponse<SiteConfig>> GetConfigAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<SiteConfig>(HttpMethod.Get, "config", cancellationToken: cancellationToken);
+        SendAsync<SiteConfig>(null, HttpMethod.Get, "config", cancellationToken: cancellationToken);
 
     #endregion
 
@@ -60,13 +93,13 @@ public class NHentaiClient : IDisposable
     /// </summary>
     public Task<GetResponse<PagedResult<GalleryListItem>>> GetGalleriesAsync(
         int page = 1, int perPage = 25, CancellationToken cancellationToken = default) =>
-        SendAsync<PagedResult<GalleryListItem>>(HttpMethod.Get,
+        SendAsync<PagedResult<GalleryListItem>>(EndpointLimits.Galleries, HttpMethod.Get,
             BuildUri("galleries", ("page", page), ("per_page", perPage)), cancellationToken: cancellationToken);
 
     public Task<GetResponse<PagedResult<GalleryListItem>>> GetGalleriesByTagAsync(
         int tagId, GallerySort sort = GallerySort.Date, int page = 1, int perPage = 25,
         CancellationToken cancellationToken = default) =>
-        SendAsync<PagedResult<GalleryListItem>>(HttpMethod.Get,
+        SendAsync<PagedResult<GalleryListItem>>(EndpointLimits.GalleriesByTag, HttpMethod.Get,
             BuildUri("galleries/tagged", ("tag_id", tagId), ("sort", sort.ToGallerySort()), ("page", page),
                 ("per_page", perPage)), cancellationToken: cancellationToken);
 
@@ -75,38 +108,41 @@ public class NHentaiClient : IDisposable
     /// </summary>
     public Task<GetResponse<List<GalleryListItem>>> GetPopularGalleriesAsync(
         CancellationToken cancellationToken = default) =>
-        SendAsync<List<GalleryListItem>>(HttpMethod.Get, "galleries/popular", cancellationToken: cancellationToken);
+        SendAsync<List<GalleryListItem>>(EndpointLimits.PopularGalleries,
+            HttpMethod.Get, "galleries/popular", cancellationToken: cancellationToken);
 
     public Task<GetResponse<RandomGallery>> GetRandomGalleryAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<RandomGallery>(HttpMethod.Get, "galleries/random", cancellationToken: cancellationToken);
+        SendAsync<RandomGallery>(EndpointLimits.RandomGallery,
+            HttpMethod.Get, "galleries/random", cancellationToken: cancellationToken);
 
     public Task<GetResponse<Gallery>> GetGalleryAsync(int galleryId, GalleryIncludes includes = GalleryIncludes.None,
                                                       CancellationToken cancellationToken = default) =>
-        SendAsync<Gallery>(HttpMethod.Get,
+        SendAsync<Gallery>(EndpointLimits.Gallery, HttpMethod.Get,
             BuildUri($"galleries/{galleryId}",
                 ("include", includes == GalleryIncludes.None ? null : includes.ToGalleryIncludes())),
             cancellationToken: cancellationToken);
 
     public Task<GetResponse<List<GalleryListItem>>> GetRelatedGalleriesAsync(
         int galleryId, CancellationToken cancellationToken = default) =>
-        GetResultListAsync<GalleryListItem>($"galleries/{galleryId}/related", cancellationToken);
+        GetResultListAsync<GalleryListItem>(EndpointLimits.RelatedGalleries,
+            $"galleries/{galleryId}/related", cancellationToken);
 
     /// <summary>
     /// Checks whether a gallery is in the authenticated user's favorites.
     /// </summary>
     public Task<GetResponse<FavoriteStatus>> GetFavoriteStatusAsync(
         int galleryId, CancellationToken cancellationToken = default) =>
-        SendAsync<FavoriteStatus>(HttpMethod.Get, $"galleries/{galleryId}/favorite",
+        SendAsync<FavoriteStatus>(EndpointLimits.FavoriteStatus, HttpMethod.Get, $"galleries/{galleryId}/favorite",
             cancellationToken: cancellationToken);
 
     public Task<GetResponse<FavoriteStatus>> AddFavoriteAsync(
         int galleryId, CancellationToken cancellationToken = default) =>
-        SendAsync<FavoriteStatus>(HttpMethod.Post, $"galleries/{galleryId}/favorite",
+        SendAsync<FavoriteStatus>(EndpointLimits.AddFavorite, HttpMethod.Post, $"galleries/{galleryId}/favorite",
             cancellationToken: cancellationToken);
 
     public Task<GetResponse<FavoriteStatus>> RemoveFavoriteAsync(
         int galleryId, CancellationToken cancellationToken = default) =>
-        SendAsync<FavoriteStatus>(HttpMethod.Delete, $"galleries/{galleryId}/favorite",
+        SendAsync<FavoriteStatus>(EndpointLimits.RemoveFavorite, HttpMethod.Delete, $"galleries/{galleryId}/favorite",
             cancellationToken: cancellationToken);
 
     /// <summary>
@@ -114,8 +150,9 @@ public class NHentaiClient : IDisposable
     /// </summary>
     public Task<GetResponse<GalleryDownloadUrl>> GetGalleryDownloadAsync(
         int galleryId, GalleryFormat format = GalleryFormat.Cbz, CancellationToken cancellationToken = default) =>
-        SendAsync<GalleryDownloadUrl>(HttpMethod.Post,
-            BuildUri($"galleries/{galleryId}/download", ("format", format.ToGalleryFormat())),
+        SendAsync<GalleryDownloadUrl>(
+            format == GalleryFormat.Torrent ? EndpointLimits.TorrentDownload : EndpointLimits.ArchiveDownload,
+            HttpMethod.Post, BuildUri($"galleries/{galleryId}/download", ("format", format.ToGalleryFormat())),
             cancellationToken: cancellationToken);
 
     #endregion
@@ -128,7 +165,7 @@ public class NHentaiClient : IDisposable
     /// <param name="tier">all, trending, active, declined, hidden, mine, or history.</param>
     public Task<GetResponse<PagedResult<GallerySuggestion>>> GetGallerySuggestionsAsync(
         int galleryId, string tier = "all", int limit = 20, CancellationToken cancellationToken = default) =>
-        SendAsync<PagedResult<GallerySuggestion>>(HttpMethod.Get,
+        SendAsync<PagedResult<GallerySuggestion>>(EndpointLimits.GallerySuggestions, HttpMethod.Get,
             BuildUri($"galleries/{galleryId}/suggestions", ("tier", tier), ("limit", limit)),
             cancellationToken: cancellationToken);
 
@@ -140,7 +177,7 @@ public class NHentaiClient : IDisposable
     public Task<GetResponse<PagedResult<BacklogRow>>> GetSuggestionBacklogAsync(
         int page = 1, int perPage = 20, int? tagId = null, string? action = null, string sortBy = "starvation",
         SortDirection sort = SortDirection.Ascending, CancellationToken cancellationToken = default) =>
-        SendAsync<PagedResult<BacklogRow>>(HttpMethod.Get,
+        SendAsync<PagedResult<BacklogRow>>(EndpointLimits.SuggestionBacklog, HttpMethod.Get,
             BuildUri("gts/backlog", ("page", page), ("per_page", perPage), ("tag_id", tagId), ("action", action),
                 ("sort_by", sortBy), ("sort", sort.ToSortDirection())), cancellationToken: cancellationToken);
 
@@ -149,7 +186,8 @@ public class NHentaiClient : IDisposable
     /// </summary>
     public Task<GetResponse<List<NewTagIndexEntry>>> GetNewTagsAsync(
         int limit = 25, CancellationToken cancellationToken = default) =>
-        GetResultListAsync<NewTagIndexEntry>(BuildUri("gts/new-tags", ("limit", limit)), cancellationToken);
+        GetResultListAsync<NewTagIndexEntry>(EndpointLimits.NewTags,
+            BuildUri("gts/new-tags", ("limit", limit)), cancellationToken);
 
     #endregion
 
@@ -160,7 +198,8 @@ public class NHentaiClient : IDisposable
     /// </summary>
     public Task<GetResponse<List<GalleryTag>>> GetTagsByIdsAsync(
         IEnumerable<int> tagIds, CancellationToken cancellationToken = default) =>
-        SendAsync<List<GalleryTag>>(HttpMethod.Get, BuildUri("tags/ids", ("ids", string.Join(',', tagIds))),
+        SendAsync<List<GalleryTag>>(EndpointLimits.TagsByIds,
+            HttpMethod.Get, BuildUri("tags/ids", ("ids", string.Join(',', tagIds))),
             cancellationToken: cancellationToken);
 
     /// <summary>
@@ -169,20 +208,21 @@ public class NHentaiClient : IDisposable
     /// <param name="tagType">Tag type to search within; null searches all types.</param>
     public Task<GetResponse<List<GalleryTag>>> SearchTagsAsync(
         string query, string? tagType = null, int limit = 10, CancellationToken cancellationToken = default) =>
-        SendAsync<List<GalleryTag>>(HttpMethod.Post, "tags/search",
+        SendAsync<List<GalleryTag>>(EndpointLimits.TagSearch, HttpMethod.Post, "tags/search",
             new TagSearchRequest { Query = query, Type = tagType, Limit = limit }, cancellationToken);
 
     /// <param name="tagType">tag, artist, character, parody, group, language, or category.</param>
     public Task<GetResponse<TagPage>> GetTagsAsync(
         string tagType, TagSort sort = TagSort.Popular, int page = 1, int perPage = 25,
         CancellationToken cancellationToken = default) =>
-        SendAsync<TagPage>(HttpMethod.Get,
+        SendAsync<TagPage>(EndpointLimits.TagsByType, HttpMethod.Get,
             BuildUri($"tags/{Uri.EscapeDataString(tagType)}", ("sort", sort.ToTagSort()), ("page", page),
                 ("per_page", perPage)), cancellationToken: cancellationToken);
 
     public Task<GetResponse<GalleryTag>> GetTagAsync(
         string tagType, string slug, CancellationToken cancellationToken = default) =>
-        SendAsync<GalleryTag>(HttpMethod.Get, $"tags/{Uri.EscapeDataString(tagType)}/{Uri.EscapeDataString(slug)}",
+        SendAsync<GalleryTag>(EndpointLimits.TagBySlug,
+            HttpMethod.Get, $"tags/{Uri.EscapeDataString(tagType)}/{Uri.EscapeDataString(slug)}",
             cancellationToken: cancellationToken);
 
     #endregion
@@ -194,7 +234,7 @@ public class NHentaiClient : IDisposable
     /// </summary>
     public Task<GetResponse<TaxonomyLinkServices>> GetTaxonomyLinkServicesAsync(
         CancellationToken cancellationToken = default) =>
-        SendAsync<TaxonomyLinkServices>(HttpMethod.Get, "taxonomy/link-services",
+        SendAsync<TaxonomyLinkServices>(EndpointLimits.TaxonomyLinkServices, HttpMethod.Get, "taxonomy/link-services",
             cancellationToken: cancellationToken);
 
     /// <summary>
@@ -205,7 +245,7 @@ public class NHentaiClient : IDisposable
     public Task<GetResponse<PagedResult<TaxonomySuggestion>>> GetTaxonomySuggestionsAsync(
         string tier = "all", TaxonomySuggestionFilter? filter = null, int? targetTagId = null, string? held = null,
         CancellationToken cancellationToken = default) =>
-        SendAsync<PagedResult<TaxonomySuggestion>>(HttpMethod.Get,
+        SendAsync<PagedResult<TaxonomySuggestion>>(EndpointLimits.TaxonomySuggestions, HttpMethod.Get,
             BuildTaxonomyUri("taxonomy", filter, ("tier", tier), ("target_tag_id", targetTagId), ("held", held)),
             cancellationToken: cancellationToken);
 
@@ -213,7 +253,8 @@ public class NHentaiClient : IDisposable
     /// Gets the pending count and recently accepted tag suggestions.
     /// </summary>
     public Task<GetResponse<TaxonomyStats>> GetTaxonomyStatsAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<TaxonomyStats>(HttpMethod.Get, "taxonomy/stats", cancellationToken: cancellationToken);
+        SendAsync<TaxonomyStats>(EndpointLimits.TaxonomyStats,
+            HttpMethod.Get, "taxonomy/stats", cancellationToken: cancellationToken);
 
     /// <summary>
     /// Lists resolved tag suggestions.
@@ -222,17 +263,17 @@ public class NHentaiClient : IDisposable
     public Task<GetResponse<PagedResult<TaxonomySuggestion>>> GetResolvedTaxonomySuggestionsAsync(
         string status = "all", TaxonomySuggestionFilter? filter = null,
         CancellationToken cancellationToken = default) =>
-        SendAsync<PagedResult<TaxonomySuggestion>>(HttpMethod.Get,
+        SendAsync<PagedResult<TaxonomySuggestion>>(EndpointLimits.ResolvedTaxonomySuggestions, HttpMethod.Get,
             BuildTaxonomyUri("taxonomy/resolved", filter, ("status", status)), cancellationToken: cancellationToken);
 
     public Task<GetResponse<TaxonomySuggestion>> GetTaxonomySuggestionAsync(
         Guid suggestionId, CancellationToken cancellationToken = default) =>
-        SendAsync<TaxonomySuggestion>(HttpMethod.Get, $"taxonomy/{suggestionId}",
+        SendAsync<TaxonomySuggestion>(EndpointLimits.TaxonomySuggestion, HttpMethod.Get, $"taxonomy/{suggestionId}",
             cancellationToken: cancellationToken);
 
     public Task<GetResponse<PagedResult<TaxonomyComment>>> GetTaxonomyCommentsAsync(
         Guid suggestionId, int page = 1, int perPage = 50, CancellationToken cancellationToken = default) =>
-        SendAsync<PagedResult<TaxonomyComment>>(HttpMethod.Get,
+        SendAsync<PagedResult<TaxonomyComment>>(EndpointLimits.TaxonomyComments, HttpMethod.Get,
             BuildUri($"taxonomy/{suggestionId}/comments", ("page", page), ("per_page", perPage)),
             cancellationToken: cancellationToken);
 
@@ -241,13 +282,14 @@ public class NHentaiClient : IDisposable
     /// </summary>
     public Task<GetResponse<PagedResult<TaxonomyExample>>> GetTaxonomyExamplesAsync(
         Guid suggestionId, int page = 1, int perPage = 20, CancellationToken cancellationToken = default) =>
-        SendAsync<PagedResult<TaxonomyExample>>(HttpMethod.Get,
+        SendAsync<PagedResult<TaxonomyExample>>(EndpointLimits.TaxonomyExamples, HttpMethod.Get,
             BuildUri($"taxonomy/{suggestionId}/examples", ("page", page), ("per_page", perPage)),
             cancellationToken: cancellationToken);
 
     public Task<GetResponse<List<TaxonomyEdit>>> GetTaxonomyEditsAsync(
         Guid suggestionId, CancellationToken cancellationToken = default) =>
-        GetResultListAsync<TaxonomyEdit>($"taxonomy/{suggestionId}/edits", cancellationToken);
+        GetResultListAsync<TaxonomyEdit>(EndpointLimits.TaxonomyEdits,
+            $"taxonomy/{suggestionId}/edits", cancellationToken);
 
     #endregion
 
@@ -258,13 +300,14 @@ public class NHentaiClient : IDisposable
     /// </summary>
     public Task<GetResponse<PagedResult<Comment>>> GetGalleryCommentsAsync(
         int galleryId, int page = 1, int perPage = 50, CancellationToken cancellationToken = default) =>
-        SendAsync<PagedResult<Comment>>(HttpMethod.Get,
+        SendAsync<PagedResult<Comment>>(EndpointLimits.GalleryComments, HttpMethod.Get,
             BuildUri($"galleries/{galleryId}/comments", ("page", page), ("per_page", perPage)),
             cancellationToken: cancellationToken);
 
     public Task<GetResponse<int>> GetGalleryCommentCountAsync(
         int galleryId, CancellationToken cancellationToken = default) =>
-        SendAsync<int>(HttpMethod.Get, $"galleries/{galleryId}/comments/count", cancellationToken: cancellationToken);
+        SendAsync<int>(EndpointLimits.GalleryCommentCount,
+            HttpMethod.Get, $"galleries/{galleryId}/comments/count", cancellationToken: cancellationToken);
 
     #endregion
 
@@ -277,7 +320,7 @@ public class NHentaiClient : IDisposable
     public Task<GetResponse<PagedResult<GalleryListItem>>> SearchGalleriesAsync(
         string query, GallerySort sort = GallerySort.Date, int page = 1,
         CancellationToken cancellationToken = default) =>
-        SendAsync<PagedResult<GalleryListItem>>(HttpMethod.Get,
+        SendAsync<PagedResult<GalleryListItem>>(EndpointLimits.Search, HttpMethod.Get,
             BuildUri("search", ("query", query), ("sort", sort.ToGallerySort()), ("page", page)),
             cancellationToken: cancellationToken);
 
@@ -289,19 +332,23 @@ public class NHentaiClient : IDisposable
     /// Gets the authenticated user's profile. The email is always hidden for API key auth.
     /// </summary>
     public Task<GetResponse<CurrentUser>> GetCurrentUserAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<CurrentUser>(HttpMethod.Get, "user", cancellationToken: cancellationToken);
+        SendAsync<CurrentUser>(EndpointLimits.CurrentUser,
+            HttpMethod.Get, "user", cancellationToken: cancellationToken);
 
     /// <param name="query">Search within favorites; null for all.</param>
     public Task<GetResponse<PagedResult<GalleryListItem>>> GetFavoritesAsync(
         string? query = null, int page = 1, CancellationToken cancellationToken = default) =>
-        SendAsync<PagedResult<GalleryListItem>>(HttpMethod.Get, BuildUri("favorites", ("q", query), ("page", page)),
+        SendAsync<PagedResult<GalleryListItem>>(EndpointLimits.Favorites,
+            HttpMethod.Get, BuildUri("favorites", ("q", query), ("page", page)),
             cancellationToken: cancellationToken);
 
     public Task<GetResponse<RandomGallery>> GetRandomFavoriteAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<RandomGallery>(HttpMethod.Get, "favorites/random", cancellationToken: cancellationToken);
+        SendAsync<RandomGallery>(EndpointLimits.RandomFavorite,
+            HttpMethod.Get, "favorites/random", cancellationToken: cancellationToken);
 
     public Task<GetResponse<Blacklist>> GetBlacklistAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<Blacklist>(HttpMethod.Get, "blacklist", cancellationToken: cancellationToken);
+        SendAsync<Blacklist>(EndpointLimits.Blacklist,
+            HttpMethod.Get, "blacklist", cancellationToken: cancellationToken);
 
     /// <summary>
     /// Adds tags to, and removes tags from, the authenticated user's blacklist.
@@ -309,26 +356,30 @@ public class NHentaiClient : IDisposable
     public Task<GetResponse<BlacklistUpdateResult>> UpdateBlacklistAsync(
         IEnumerable<int>? addedTagIds = null, IEnumerable<int>? removedTagIds = null,
         CancellationToken cancellationToken = default) =>
-        SendAsync<BlacklistUpdateResult>(HttpMethod.Post, "blacklist",
+        SendAsync<BlacklistUpdateResult>(EndpointLimits.UpdateBlacklist, HttpMethod.Post, "blacklist",
             new BlacklistUpdateRequest { Added = [..addedTagIds ?? []], Removed = [..removedTagIds ?? []] },
             cancellationToken);
 
     public Task<GetResponse<List<int>>> GetBlacklistIdsAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<List<int>>(HttpMethod.Get, "blacklist/ids", cancellationToken: cancellationToken);
+        SendAsync<List<int>>(EndpointLimits.BlacklistIds,
+            HttpMethod.Get, "blacklist/ids", cancellationToken: cancellationToken);
 
     /// <summary>
     /// Gets a user's public profile. The slug must match the user's username.
     /// </summary>
     public Task<GetResponse<UserProfile>> GetUserProfileAsync(
         int userId, string slug, CancellationToken cancellationToken = default) =>
-        SendAsync<UserProfile>(HttpMethod.Get, $"users/{userId}/{Uri.EscapeDataString(slug)}",
+        SendAsync<UserProfile>(EndpointLimits.UserProfile,
+            HttpMethod.Get, $"users/{userId}/{Uri.EscapeDataString(slug)}",
             cancellationToken: cancellationToken);
 
     #endregion
 
-    private async Task<GetResponse<List<T>>> GetResultListAsync<T>(string uri, CancellationToken cancellationToken)
+    private async Task<GetResponse<List<T>>> GetResultListAsync<T>(EndpointLimits limits, string uri,
+                                                                   CancellationToken cancellationToken)
     {
-        var response = await SendAsync<PagedResult<T>>(HttpMethod.Get, uri, cancellationToken: cancellationToken);
+        var response = await SendAsync<PagedResult<T>>(limits, HttpMethod.Get, uri,
+            cancellationToken: cancellationToken);
         return response.IsSuccess
             ? GetResponse<List<T>>.Success(response.Data!.Result)
             : new GetResponse<List<T>>
@@ -341,54 +392,102 @@ public class NHentaiClient : IDisposable
             };
     }
 
-    private async Task<GetResponse<T>> SendAsync<T>(HttpMethod method, string uri, object? body = null,
-                                                    CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Sends a request within <paramref name="limits"/>, retrying after a 429 up to the configured number of times.
+    /// </summary>
+    private async Task<GetResponse<T>> SendAsync<T>(EndpointLimits? limits, HttpMethod method, string uri,
+                                                    object? body = null, CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(method, uri);
-        if (body is not null)
+        var limiter = limits?.GetLimiter(_authenticated);
+        for (var attempt = 0;; attempt++)
         {
-            request.Content = JsonContent.Create(body, body.GetType());
-        }
-
-        HttpResponseMessage response;
-        try
-        {
-            response = await _httpClient.SendAsync(request, cancellationToken);
-        }
-        catch (HttpRequestException e)
-        {
-            return GetResponse<T>.Error($"Request to {uri} failed: {e.Message}", e);
-        }
-
-        using (response)
-        {
-            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            if (limiter is not null)
             {
-                var retryAfter = response.Headers.RetryAfter?.Delta ??
-                                 response.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow;
-                return GetResponse<T>.RateLimited("Rate limited by nhentai.net API.", retryAfter);
+                await limiter.WaitAsync(cancellationToken);
             }
 
-            if (!response.IsSuccessStatusCode)
+            // A request message can only be sent once, so each attempt builds its own
+            using var request = new HttpRequestMessage(method, uri);
+            if (body is not null)
             {
-                var error = await ReadErrorAsync(response, cancellationToken);
-                return GetResponse<T>.Error($"Request to {uri} failed. Status code: {response.StatusCode}. {error}",
-                    statusCode: response.StatusCode);
+                request.Content = JsonContent.Create(body, body.GetType());
             }
 
+            HttpResponseMessage response;
             try
             {
-                var data = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
-                return data is null
-                    ? GetResponse<T>.Error($"Failed to deserialize response from {uri}.",
-                        statusCode: response.StatusCode)
-                    : GetResponse<T>.Success(data);
+                response = await _httpClient.SendAsync(request, cancellationToken);
             }
-            catch (JsonException e)
+            catch (HttpRequestException e)
             {
-                return GetResponse<T>.Error($"Failed to deserialize response from {uri}.", e, response.StatusCode);
+                return GetResponse<T>.Error($"Request to {uri} failed: {e.Message}", e);
+            }
+
+            using (response)
+            {
+                if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                {
+                    var retryAfter = GetRetryAfter(response);
+                    var backoff = GetBackoff(retryAfter, attempt);
+
+                    // Pausing the endpoint also holds back other callers, which would only get 429s too; it
+                    // applies even when this caller gives up
+                    limiter?.Pause(backoff);
+                    if (attempt >= _maxRateLimitRetries)
+                    {
+                        return GetResponse<T>.RateLimited("Rate limited by nhentai.net API.", retryAfter);
+                    }
+
+                    if (limiter is null)
+                    {
+                        await Task.Delay(backoff, cancellationToken);
+                    }
+
+                    continue;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    var error = await ReadErrorAsync(response, cancellationToken);
+                    return GetResponse<T>.Error(
+                        $"Request to {uri} failed. Status code: {response.StatusCode}. {error}",
+                        statusCode: response.StatusCode);
+                }
+
+                try
+                {
+                    var data = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
+                    return data is null
+                        ? GetResponse<T>.Error($"Failed to deserialize response from {uri}.",
+                            statusCode: response.StatusCode)
+                        : GetResponse<T>.Success(data);
+                }
+                catch (JsonException e)
+                {
+                    return GetResponse<T>.Error($"Failed to deserialize response from {uri}.", e,
+                        response.StatusCode);
+                }
             }
         }
+    }
+
+    private static TimeSpan? GetRetryAfter(HttpResponseMessage response) =>
+        response.Headers.RetryAfter switch
+        {
+            { Delta: { } delta } => delta,
+            { Date: { } date } => date - DateTimeOffset.UtcNow,
+            _ => null,
+        };
+
+    /// <summary>
+    /// The server's Retry-After when it sends one (it does for rate limits), otherwise exponential backoff.
+    /// </summary>
+    private static TimeSpan GetBackoff(TimeSpan? retryAfter, int attempt)
+    {
+        var backoff = retryAfter is { } requested && requested > TimeSpan.Zero
+            ? requested
+            : FallbackBackoff * Math.Pow(2, attempt);
+        return backoff > MaxBackoff ? MaxBackoff : backoff;
     }
 
     private static async Task<string> ReadErrorAsync(HttpResponseMessage response,
