@@ -52,22 +52,9 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
         viewModel.OnNotification += Show;
         _logRefreshTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background,
             (_, _) => RefreshLogText());
-        viewModel.ProgressChanged += (current, total) =>
-        {
-            if (_windowHandle == IntPtr.Zero)
-            {
-                return;
-            }
-
-            if (total == 0)
-            {
-                _taskbarProgressService.ClearProgress(_windowHandle);
-            }
-            else
-            {
-                _taskbarProgressService.SetProgress(_windowHandle, (ulong)current, (ulong)total);
-            }
-        };
+        viewModel.ProgressChanged += (_, _) => UpdateTaskbarProgress();
+        // A (0, 0) progress event means both "parsing" and "done", so follow the same state as the in-app bar
+        viewModel.WhenAnyValue(x => x.IsProgressIndeterminate).Subscribe(_ => UpdateTaskbarProgress());
         viewModel.ProgressErrored += () =>
         {
             if (_windowHandle == IntPtr.Zero)
@@ -162,6 +149,28 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
     //         })
     //         .DisposeWith(disposables);
     // });
+    }
+
+    private void UpdateTaskbarProgress()
+    {
+        var viewModel = ViewModel;
+        if (_windowHandle == IntPtr.Zero || viewModel is null)
+        {
+            return;
+        }
+
+        if (viewModel.IsProgressIndeterminate)
+        {
+            _taskbarProgressService.SetProgress(_windowHandle, 0, 0);
+        }
+        else if (viewModel.ProgressTotal == 0)
+        {
+            _taskbarProgressService.ClearProgress(_windowHandle);
+        }
+        else
+        {
+            _taskbarProgressService.SetProgress(_windowHandle, viewModel.ProgressCurrent, viewModel.ProgressTotal);
+        }
     }
 
     private async void OnOpened(object? sender, EventArgs e)
