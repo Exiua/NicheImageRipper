@@ -23,6 +23,12 @@ public class GeneralConfig
     public int NumThreads { get; set; } = 1;
     public int MaxRetries { get; set; } = 4;
     public int RetryDelay { get; set; } = 1000;
+
+    /// <summary>
+    ///     Longest a site is slowed down for after it answers 429 Too Many Requests, in seconds; 0 turns backoff off.
+    ///     Sites can override it (<see cref="SettingsOverride.MaxBackoffSeconds"/>).
+    /// </summary>
+    public int MaxBackoffSeconds { get; set; } = 300;
     public string FlareSolverrUri { get; set; } = "";
     public bool CloseFlareSolverrSession { get; set; } = true;
     public string CSWebDriverUri { get; set; } = "";
@@ -125,6 +131,14 @@ public class GeneralConfig
     /// <summary>The site's <see cref="SettingsOverride.GalleryUpdateMode"/> if set, otherwise <see cref="GalleryUpdateMode"/>.</summary>
     public GalleryUpdateMode GetGalleryUpdateMode(string parserName) =>
         GetSiteConfig(parserName)?.Overrides?.GalleryUpdateMode ?? GalleryUpdateMode;
+
+    /// <summary>
+    ///     The site's <see cref="SettingsOverride.MaxBackoffSeconds"/> if set, otherwise <see cref="MaxBackoffSeconds"/>;
+    ///     zero means don't back off. A null <paramref name="parserName"/> gives the global setting.
+    /// </summary>
+    public TimeSpan GetMaxBackoff(string? parserName) =>
+        TimeSpan.FromSeconds(Math.Max(0,
+            (parserName is null ? null : GetSiteConfig(parserName)?.Overrides?.MaxBackoffSeconds) ?? MaxBackoffSeconds));
 
     /// <summary>The site's <see cref="SettingsOverride.GalleryUpdateStrategy"/>; null when it uses the parser's default.</summary>
     public GalleryUpdateStrategy? GetGalleryUpdateStrategy(string parserName) =>

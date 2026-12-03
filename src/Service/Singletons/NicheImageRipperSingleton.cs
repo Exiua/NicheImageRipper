@@ -239,6 +239,11 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
             existingConfig.RetryDelay = config.RetryDelay.Value;
         }
 
+        if (config.MaxBackoffSeconds is not null)
+        {
+            existingConfig.MaxBackoffSeconds = config.MaxBackoffSeconds.Value;
+        }
+
         if (config.FlareSolverrUri is not null)
         {
             existingConfig.FlareSolverrUri = config.FlareSolverrUri;

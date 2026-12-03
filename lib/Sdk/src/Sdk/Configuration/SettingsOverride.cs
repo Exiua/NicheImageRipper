@@ -17,4 +17,11 @@ public class SettingsOverride
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GalleryUpdateStrategy? GalleryUpdateStrategy { get; set; }
+
+    /// <summary>
+    ///     Overrides <see cref="GeneralConfig.MaxBackoffSeconds"/> for this site; null uses the global setting, 0 turns
+    ///     backoff off.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxBackoffSeconds { get; set; }
 }

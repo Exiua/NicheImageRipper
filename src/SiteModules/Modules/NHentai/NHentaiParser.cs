@@ -37,7 +37,8 @@ public partial class NHentaiParser : HtmlParser, IHtmlParser
         var apiKey = Config.GetSiteConfig(ParserName)?.Key;
         // NHentaiUserAgentRule supplies the app User-Agent the API asks for
         var userAgent = UserAgentRuleRegistry.Resolve("https://nhentai.net/api/v2", Config.UserAgent);
-        using var client = new NHentaiClient(string.IsNullOrWhiteSpace(apiKey) ? null : apiKey, userAgent);
+        using var client = new NHentaiClient(string.IsNullOrWhiteSpace(apiKey) ? null : apiKey, userAgent,
+            maxBackoff: Config.GetMaxBackoff(ParserName));
 
         var gallery = EnsureSuccess(await client.GetGalleryAsync(galleryId, cancellationToken: cancellationToken),
             $"gallery {galleryId}");

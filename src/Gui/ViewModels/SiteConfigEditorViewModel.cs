@@ -218,6 +218,7 @@ public class SiteConfigEntryViewModel : ViewModelBase
 
     public IReadOnlyList<FilenameScheme> FilenameSchemes => AllFilenameSchemes;
     public IReadOnlyList<GalleryUpdateModeOption> GalleryUpdateModeOptions => GalleryUpdateModeOption.All;
+    public IReadOnlyList<MaxBackoffOption> MaxBackoffOptions => MaxBackoffOption.All;
 
     public FilenameScheme OverrideFilenameScheme
     {
@@ -286,6 +287,25 @@ public class SiteConfigEntryViewModel : ViewModelBase
         set => this.RaiseAndSetIfChanged(ref field, value ?? field ?? GalleryUpdateModeOption.All[0]);
     }
 
+    public MaxBackoffOption OverrideMaxBackoff
+    {
+        get;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref field, value ?? field ?? MaxBackoffOption.All[0]);
+            this.RaisePropertyChanged(nameof(IsCustomMaxBackoff));
+        }
+    }
+
+    /// <summary>Seconds for a <see cref="MaxBackoffMode.Custom"/> max backoff.</summary>
+    public string OverrideMaxBackoffSeconds
+    {
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
+    public bool IsCustomMaxBackoff => OverrideMaxBackoff.Mode == MaxBackoffMode.Custom;
+
     /// <summary>The parser's default followed by every strategy it supports.</summary>
     public IReadOnlyList<GalleryUpdateStrategyOption> GalleryUpdateStrategyOptions { get; }
 
@@ -315,6 +335,8 @@ public class SiteConfigEntryViewModel : ViewModelBase
         HasOverrides = config.Overrides is not null;
         OverrideFilenameScheme = config.Overrides?.FilenameScheme ?? FilenameScheme.Original;
         OverrideGalleryUpdateMode = GalleryUpdateModeOption.For(config.Overrides?.GalleryUpdateMode);
+        OverrideMaxBackoff = MaxBackoffOption.For(config.Overrides?.MaxBackoffSeconds);
+        OverrideMaxBackoffSeconds = config.Overrides?.MaxBackoffSeconds is > 0 and var seconds ? seconds.ToString() : "";
         CanChooseUpdateStrategy = updateSupport is { Supported.Count: > 1 } || config.Overrides?.GalleryUpdateStrategy is not null;
         GalleryUpdateStrategyOptions = GalleryUpdateStrategyOption.For(updateSupport, config.Overrides?.GalleryUpdateStrategy);
         OverrideGalleryUpdateStrategy = GalleryUpdateStrategyOptions.First(o =>
@@ -464,11 +486,29 @@ public class SiteConfigEntryViewModel : ViewModelBase
 
         if (HasOverrides)
         {
+            int? maxBackoffSeconds = null;
+            switch (OverrideMaxBackoff.Mode)
+            {
+                case MaxBackoffMode.Off:
+                    maxBackoffSeconds = 0;
+                    break;
+                case MaxBackoffMode.Custom:
+                    if (!int.TryParse(OverrideMaxBackoffSeconds, out var seconds) || seconds < 1)
+                    {
+                        error = "Max backoff must be a whole number of seconds, at least 1 (choose Off to disable it)";
+                        return false;
+                    }
+
+                    maxBackoffSeconds = seconds;
+                    break;
+            }
+
             config.Overrides = new SettingsOverride
             {
                 FilenameScheme = OverrideFilenameScheme,
                 GalleryUpdateMode = OverrideGalleryUpdateMode.Mode,
                 GalleryUpdateStrategy = OverrideGalleryUpdateStrategy.Strategy,
+                MaxBackoffSeconds = maxBackoffSeconds,
             };
         }
 
@@ -493,6 +533,36 @@ public sealed record GalleryUpdateModeOption(GalleryUpdateMode? Mode)
     public static GalleryUpdateModeOption For(GalleryUpdateMode? mode) => All.FirstOrDefault(o => o.Mode == mode) ?? All[0];
 
     public override string ToString() => Mode?.ToString() ?? "Use global setting";
+}
+
+public enum MaxBackoffMode
+{
+    Global,
+    Custom,
+    Off,
+}
+
+/// <summary>
+///     A per-site max backoff choice, stored as <see cref="SettingsOverride.MaxBackoffSeconds"/>: null for
+///     <see cref="MaxBackoffMode.Global"/>, 0 for <see cref="MaxBackoffMode.Off"/>, otherwise the custom seconds.
+/// </summary>
+public sealed record MaxBackoffOption(MaxBackoffMode Mode, string Label)
+{
+    public static IReadOnlyList<MaxBackoffOption> All { get; } =
+    [
+        new(MaxBackoffMode.Global, "Use global setting"),
+        new(MaxBackoffMode.Custom, "Custom"),
+        new(MaxBackoffMode.Off, "Off (don't back off)"),
+    ];
+
+    public static MaxBackoffOption For(int? seconds) => seconds switch
+    {
+        null => All[0],
+        <= 0 => All[2],
+        _ => All[1],
+    };
+
+    public override string ToString() => Label;
 }
 
 /// <summary>A per-site gallery update strategy choice; a null <see cref="Strategy"/> uses the parser's default.</summary>

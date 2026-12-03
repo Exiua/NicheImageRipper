@@ -24,13 +24,14 @@ public class NHentaiClient : IDisposable
     private static readonly TimeSpan FallbackBackoff = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// Upper bound on a single backoff, so a huge Retry-After can't stall a caller indefinitely.
+    /// Default upper bound on a single backoff, so a huge Retry-After can't stall a caller indefinitely.
     /// </summary>
-    private static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan DefaultMaxBackoff = TimeSpan.FromMinutes(5);
 
     private readonly HttpClient _httpClient;
     private readonly bool _authenticated;
     private readonly int _maxRateLimitRetries;
+    private readonly TimeSpan _maxBackoff;
 
     private bool _disposed;
 
@@ -42,19 +43,26 @@ public class NHentaiClient : IDisposable
     /// How many times to retry a request that got 429 Too Many Requests, after waiting out its Retry-After.
     /// Once exhausted, the response is <see cref="GetResult.RateLimited"/>.
     /// </param>
+    /// <param name="maxBackoff">
+    /// Longest wait after a 429 (default <see cref="DefaultMaxBackoff"/>). <see cref="TimeSpan.Zero"/> turns backoff
+    /// off: rate-limited requests are retried at the endpoint's normal pace.
+    /// </param>
     /// <remarks>
     /// Requests are also paced to each endpoint's documented rate limits (the API-key tier when
     /// <paramref name="apiKey"/> is set), shared by every client in the process, so methods may wait before sending.
     /// </remarks>
     public NHentaiClient(string? apiKey = null, string userAgent = DefaultUserAgent,
-                         int maxRateLimitRetries = DefaultMaxRateLimitRetries)
-        : this(new HttpClientHandler(), apiKey, userAgent, maxRateLimitRetries)
+                         int maxRateLimitRetries = DefaultMaxRateLimitRetries, TimeSpan? maxBackoff = null)
+        : this(new HttpClientHandler(), apiKey, userAgent, maxRateLimitRetries, maxBackoff)
     {
     }
 
-    internal NHentaiClient(HttpMessageHandler handler, string? apiKey, string userAgent, int maxRateLimitRetries)
+    internal NHentaiClient(HttpMessageHandler handler, string? apiKey, string userAgent, int maxRateLimitRetries,
+                           TimeSpan? maxBackoff = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxRateLimitRetries);
+        var backoffCap = maxBackoff ?? DefaultMaxBackoff;
+        ArgumentOutOfRangeException.ThrowIfLessThan(backoffCap, TimeSpan.Zero, nameof(maxBackoff));
         _httpClient = new HttpClient(handler) { BaseAddress = new Uri(BaseUrl) };
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
         if (apiKey is not null)
@@ -64,6 +72,7 @@ public class NHentaiClient : IDisposable
 
         _authenticated = apiKey is not null;
         _maxRateLimitRetries = maxRateLimitRetries;
+        _maxBackoff = backoffCap;
     }
 
     #region General
@@ -482,12 +491,17 @@ public class NHentaiClient : IDisposable
     /// <summary>
     /// The server's Retry-After when it sends one (it does for rate limits), otherwise exponential backoff.
     /// </summary>
-    private static TimeSpan GetBackoff(TimeSpan? retryAfter, int attempt)
+    private TimeSpan GetBackoff(TimeSpan? retryAfter, int attempt)
     {
+        if (_maxBackoff <= TimeSpan.Zero)
+        {
+            return TimeSpan.Zero;
+        }
+
         var backoff = retryAfter is { } requested && requested > TimeSpan.Zero
             ? requested
             : FallbackBackoff * Math.Pow(2, attempt);
-        return backoff > MaxBackoff ? MaxBackoff : backoff;
+        return backoff > _maxBackoff ? _maxBackoff : backoff;
     }
 
     private static async Task<string> ReadErrorAsync(HttpResponseMessage response,

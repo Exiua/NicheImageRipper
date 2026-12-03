@@ -78,6 +78,13 @@ public class ThinRipperSettings : IRipperSettings
         set => Set(_config.RetryDelay, value, v => _config.RetryDelay = v, v => new Config { RetryDelay = v });
     }
 
+    public int MaxBackoffSeconds
+    {
+        get => _config.MaxBackoffSeconds;
+        set => Set(_config.MaxBackoffSeconds, value, v => _config.MaxBackoffSeconds = v,
+            v => new Config { MaxBackoffSeconds = v });
+    }
+
     public bool SkipFailedDownloads
     {
         get => _config.SkipFailedDownloads;

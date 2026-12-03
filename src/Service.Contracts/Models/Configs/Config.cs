@@ -26,6 +26,9 @@ public class Config : IValidatableObject
     public int? MaxRetries { get; set; }
     [Range(0, int.MaxValue)]
     public int? RetryDelay { get; set; }
+    /// <summary>Longest backoff after a 429, in seconds; 0 turns backoff off.</summary>
+    [Range(0, int.MaxValue)]
+    public int? MaxBackoffSeconds { get; set; }
     public string? FlareSolverrUri { get; set; }
     public bool? CloseFlareSolverrSession { get; set; }
     public string? CSWebDriverUri { get; set; }

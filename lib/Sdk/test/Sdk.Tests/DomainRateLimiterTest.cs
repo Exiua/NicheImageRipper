@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
+using NicheImageRipper.Sdk.Configuration;
 using NicheImageRipper.Sdk.SiteParsing;
 
 namespace NicheImageRipper.Sdk.Tests;
@@ -14,6 +15,18 @@ public sealed class TestRateLimitRule : IRateLimitRule
     public IReadOnlyList<string> Domains => [Domain];
     public int MaxRequests => 2;
     public TimeSpan Interval => Window;
+}
+
+/// <summary>A rule whose site turns backoff off through its settings override.</summary>
+public sealed class NoBackoffTestRateLimitRule : IRateLimitRule
+{
+    public const string Domain = "nobackoff.test";
+    public const string Site = "nobackoff-test";
+
+    public IReadOnlyList<string> Domains => [Domain];
+    public int MaxRequests => 2;
+    public TimeSpan Interval => TestRateLimitRule.Window;
+    public string SiteName => Site;
 }
 
 public class DomainRateLimiterTest
@@ -104,6 +117,22 @@ public class DomainRateLimiterTest
 
         Assert.True(stopwatch.Elapsed >= TestRateLimitRule.Window * 2 - TimeSpan.FromMilliseconds(20),
             $"Elapsed {stopwatch.Elapsed}");
+    }
+
+    [Fact]
+    public async Task ThrottlingDoesNothingWhenTheSiteTurnsBackoffOff()
+    {
+        Config.Instance.GetOrAddSiteConfig(NoBackoffTestRateLimitRule.Site).Overrides =
+            new SettingsOverride { MaxBackoffSeconds = 0 };
+        var url = $"https://{NoBackoffTestRateLimitRule.Domain}/";
+        DomainRateLimiter.ReportThrottled(new Uri(url), TimeSpan.FromSeconds(5));
+
+        var stopwatch = Stopwatch.StartNew();
+        // Neither paused nor stretched: 2 per window still fit at once
+        await DomainRateLimiter.WaitAsync(url, TestContext.Current.CancellationToken);
+        await DomainRateLimiter.WaitAsync(url, TestContext.Current.CancellationToken);
+
+        Assert.True(stopwatch.Elapsed < TestRateLimitRule.Window, $"Elapsed {stopwatch.Elapsed}");
     }
 
     [Fact]

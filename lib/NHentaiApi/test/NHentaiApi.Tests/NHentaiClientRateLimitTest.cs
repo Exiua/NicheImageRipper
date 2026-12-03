@@ -40,6 +40,37 @@ public class NHentaiClientRateLimitTest
     }
 
     [Fact]
+    public async Task MaxBackoffCapsRetryAfter()
+    {
+        var handler = new StubHandler(TooManyRequests(TimeSpan.FromSeconds(60)), Ok(GalleryJson));
+        using var client = new NHentaiClient(handler, null, NHentaiClient.DefaultUserAgent, 3,
+            TimeSpan.FromSeconds(1));
+        var stopwatch = Stopwatch.StartNew();
+
+        var response = await client.GetGalleryAsync(1, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(response.IsSuccess, response.Message);
+        Assert.Equal(2, handler.Requests);
+        Assert.True(stopwatch.Elapsed >= TimeSpan.FromSeconds(1) - TimeSpan.FromMilliseconds(30),
+            $"Elapsed {stopwatch.Elapsed}");
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"Elapsed {stopwatch.Elapsed}");
+    }
+
+    [Fact]
+    public async Task ZeroMaxBackoffRetriesWithoutWaiting()
+    {
+        var handler = new StubHandler(TooManyRequests(TimeSpan.FromSeconds(60)), Ok(GalleryJson));
+        using var client = new NHentaiClient(handler, null, NHentaiClient.DefaultUserAgent, 3, TimeSpan.Zero);
+        var stopwatch = Stopwatch.StartNew();
+
+        var response = await client.GetGalleryAsync(1, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(response.IsSuccess, response.Message);
+        Assert.Equal(2, handler.Requests);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"Elapsed {stopwatch.Elapsed}");
+    }
+
+    [Fact]
     public async Task ReturnsRateLimitedOnceRetriesAreExhausted()
     {
         var handler = new StubHandler(TooManyRequests(TimeSpan.FromSeconds(60)));

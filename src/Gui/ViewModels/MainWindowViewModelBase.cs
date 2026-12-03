@@ -226,6 +226,12 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
+    public string MaxBackoffDisplay
+    {
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
     public ulong ProgressCurrent
     {
         get;
@@ -455,6 +461,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         RipperSettings = ripperSettings;
         MaxRetriesDisplay = "";
         RetryDelayDisplay = "";
+        MaxBackoffDisplay = "";
         RefreshSettings();
 
         GuiSettings = guiSettings;
@@ -550,6 +557,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
             SubParserOverrides = RipperSettings.SubParserOverrides;
             MaxRetriesDisplay = RipperSettings.MaxRetries.ToString();
             RetryDelayDisplay = RipperSettings.RetryDelay.ToString();
+            MaxBackoffDisplay = RipperSettings.MaxBackoffSeconds.ToString();
             FlareSolverrUri = RipperSettings.FlareSolverrUri;
             CloseFlareSolverrSession = RipperSettings.CloseFlareSolverrSession;
             CSWebDriverUri = RipperSettings.CSWebDriverUri;
@@ -1088,6 +1096,16 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         }
 
         RetryDelayDisplay = RipperSettings.RetryDelay.ToString();
+    }
+
+    public void SetMaxBackoff(int maxBackoffSeconds)
+    {
+        if (maxBackoffSeconds >= 0)
+        {
+            RipperSettings.MaxBackoffSeconds = maxBackoffSeconds;
+        }
+
+        MaxBackoffDisplay = RipperSettings.MaxBackoffSeconds.ToString();
     }
 
     public async Task<bool> Resume(CancellationToken cancellationToken = default)

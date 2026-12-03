@@ -18,6 +18,7 @@ public interface IRipperSettings : IAsyncInitialization
     public bool RunPostProcessScript { get; set; }
     public int MaxRetries { get; set; }
     public int RetryDelay { get; set; }
+    public int MaxBackoffSeconds { get; set; }
     public bool SkipFailedDownloads { get; set; }
     public bool SaveUnfinishedUrls { get; set; }
     public ReRipBehavior ReRipBehavior { get; set; }

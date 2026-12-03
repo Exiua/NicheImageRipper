@@ -14,4 +14,10 @@ public interface IRateLimitRule
     int MaxRequests { get; }
 
     TimeSpan Interval { get; }
+
+    /// <summary>
+    ///     Parser name of the site whose settings override how far 429s back this rule off
+    ///     (<see cref="Configuration.SettingsOverride.MaxBackoffSeconds"/>); null uses only the global setting.
+    /// </summary>
+    string? SiteName => null;
 }

@@ -63,6 +63,12 @@ public class FullRipperSettings : IRipperSettings
         set => Config.RetryDelay = value;
     }
 
+    public int MaxBackoffSeconds
+    {
+        get => Config.MaxBackoffSeconds;
+        set => Config.MaxBackoffSeconds = value;
+    }
+
     public bool SkipFailedDownloads
     {
         get => Config.SkipFailedDownloads;

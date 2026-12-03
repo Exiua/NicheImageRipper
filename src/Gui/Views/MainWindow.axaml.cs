@@ -359,6 +359,9 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
             case "RetryDelayTextBox":
                 ViewModel!.SetRetryDelay(value);
                 break;
+            case "MaxBackoffTextBox":
+                ViewModel!.SetMaxBackoff(value);
+                break;
         }
     }
 

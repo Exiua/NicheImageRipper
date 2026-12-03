@@ -14,4 +14,5 @@ public sealed class NHentaiRateLimitRule : IRateLimitRule
     public IReadOnlyList<string> Domains { get; } = ["nhentai.net"];
     public int MaxRequests => 4;
     public TimeSpan Interval { get; } = TimeSpan.FromSeconds(1);
+    public string SiteName => NHentaiParser.ParserName;
 }

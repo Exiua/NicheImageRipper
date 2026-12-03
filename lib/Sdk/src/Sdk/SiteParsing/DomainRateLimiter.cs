@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using NicheImageRipper.Sdk.Configuration;
 using Serilog;
 
 namespace NicheImageRipper.Sdk.SiteParsing;
@@ -31,7 +32,7 @@ public static class DomainRateLimiter
             }
 
             // One limiter per rule, so all of its domains draw from the same budget
-            var limiter = new SlidingWindowLimiter(rule.MaxRequests, rule.Interval);
+            var limiter = new SlidingWindowLimiter(rule.MaxRequests, rule.Interval, rule.SiteName);
             limiters.AddRange(rule.Domains.Select(domain => (domain.ToLowerInvariant(), limiter)));
         }
 
@@ -58,8 +59,9 @@ public static class DomainRateLimiter
 
     /// <summary>
     ///     Slows <paramref name="uri"/>'s domain down after the server answered 429 Too Many Requests: pauses it for
-    ///     <paramref name="retryAfter"/> (or one backed-off interval) and doubles its interval, up to a cap.
-    ///     Does nothing if no rule matches.
+    ///     <paramref name="retryAfter"/> (or one backed-off interval) and doubles its interval, both capped by the
+    ///     max backoff setting (<see cref="GeneralConfig.GetMaxBackoff"/>). Does nothing if no rule matches or the
+    ///     site's backoff is off.
     /// </summary>
     public static void ReportThrottled(Uri uri, TimeSpan? retryAfter = null)
     {
@@ -96,16 +98,14 @@ public static class DomainRateLimiter
     ///     Allows at most <c>maxRequests</c> starts in any <c>interval</c>-long window; waiters go first-come, first-served.
     ///     429s stretch the interval (see <see cref="Throttled"/>); runs of successes shrink it back.
     /// </summary>
-    private sealed class SlidingWindowLimiter(int maxRequests, TimeSpan interval)
+    /// <param name="siteName">Parser name whose site settings may override the max backoff.</param>
+    private sealed class SlidingWindowLimiter(int maxRequests, TimeSpan interval, string? siteName)
     {
         /// <summary>Furthest the interval can be stretched by repeated 429s.</summary>
         private const int MaxBackoffMultiplier = 8;
 
         /// <summary>Consecutive successes needed to halve the backoff.</summary>
         private const int RecoveryStreak = 10;
-
-        /// <summary>Upper bound on a single pause, so a huge Retry-After can't stall a rip indefinitely.</summary>
-        private static readonly TimeSpan MaxPause = TimeSpan.FromMinutes(5);
 
         private readonly Queue<long> _starts = new();
         private readonly SemaphoreSlim _gate = new(1, 1);
@@ -165,17 +165,29 @@ public static class DomainRateLimiter
 
         public void Throttled(string domain, TimeSpan? retryAfter)
         {
+            // Read on each 429 so settings changes apply to running rips
+            var maxBackoff = Config.Instance.GetMaxBackoff(siteName);
             lock (_backoffLock)
             {
-                _multiplier = Math.Min(_multiplier * 2, MaxBackoffMultiplier);
                 _successStreak = 0;
+                if (maxBackoff <= TimeSpan.Zero)
+                {
+                    // Backoff may have been turned off while stretched, so drop back to the rule's own pace
+                    _multiplier = 1;
+                    Logger.Warning("{Domain} returned 429; backoff is off, not slowing down", domain);
+                    return;
+                }
+
+                // A stretched interval never exceeds the cap either (but never goes below the rule's own interval)
+                var maxMultiplier = Math.Clamp((int)(maxBackoff / interval), 1, MaxBackoffMultiplier);
+                _multiplier = Math.Min(_multiplier * 2, maxMultiplier);
 
                 var pause = retryAfter is { } requested && requested > TimeSpan.Zero
                     ? requested
                     : interval * _multiplier;
-                if (pause > MaxPause)
+                if (pause > maxBackoff)
                 {
-                    pause = MaxPause;
+                    pause = maxBackoff;
                 }
 
                 var until = Stopwatch.GetTimestamp() + (long)(pause.TotalSeconds * Stopwatch.Frequency);
