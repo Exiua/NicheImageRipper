@@ -59,9 +59,9 @@ public static class DomainRateLimiter
 
     /// <summary>
     ///     Slows <paramref name="uri"/>'s domain down after the server answered 429 Too Many Requests: pauses it for
-    ///     <paramref name="retryAfter"/> (or one backed-off interval) and doubles its interval, both capped by the
-    ///     max backoff setting (<see cref="GeneralConfig.GetMaxBackoff"/>). Does nothing if no rule matches or the
-    ///     site's backoff is off.
+    ///     at least <paramref name="retryAfter"/> (or one backed-off interval), doubling the pause for each 429 in a
+    ///     row, and doubles its interval. Both are capped by the max backoff setting
+    ///     (<see cref="GeneralConfig.GetMaxBackoff"/>). Does nothing if no rule matches or the site's backoff is off.
     /// </summary>
     public static void ReportThrottled(Uri uri, TimeSpan? retryAfter = null)
     {
@@ -96,7 +96,7 @@ public static class DomainRateLimiter
 
     /// <summary>
     ///     Allows at most <c>maxRequests</c> starts in any <c>interval</c>-long window; waiters go first-come, first-served.
-    ///     429s stretch the interval (see <see cref="Throttled"/>); runs of successes shrink it back.
+    ///     429s pause the domain and stretch the interval (see <see cref="Throttled"/>); runs of successes shrink it back.
     /// </summary>
     /// <param name="siteName">Parser name whose site settings may override the max backoff.</param>
     private sealed class SlidingWindowLimiter(int maxRequests, TimeSpan interval, string? siteName)
@@ -107,6 +107,15 @@ public static class DomainRateLimiter
         /// <summary>Consecutive successes needed to halve the backoff.</summary>
         private const int RecoveryStreak = 10;
 
+        /// <summary>Past this many 429s in a row the pause has long since hit any sensible cap; keeps the doubling finite.</summary>
+        private const int MaxThrottleStreak = 30;
+
+        /// <summary>
+        ///     <see cref="Task.Delay(TimeSpan)"/> rounds down to whole milliseconds, so shorter waits would return at once
+        ///     and spin.
+        /// </summary>
+        private static readonly TimeSpan MinWait = TimeSpan.FromMilliseconds(1);
+
         private readonly Queue<long> _starts = new();
         private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -114,6 +123,7 @@ public static class DomainRateLimiter
         private readonly Lock _backoffLock = new();
         private int _multiplier = 1;
         private int _successStreak;
+        private int _throttleStreak;
         private long _blockedUntil;
 
         public async Task WaitAsync(string domain, CancellationToken cancellationToken)
@@ -154,7 +164,7 @@ public static class DomainRateLimiter
 
                     var wait = effectiveInterval - Stopwatch.GetElapsedTime(_starts.Peek(), now);
                     Logger.Debug("Rate limit reached for {Domain}; waiting {Wait}", domain, wait);
-                    await Task.Delay(wait, cancellationToken);
+                    await Task.Delay(wait < MinWait ? MinWait : wait, cancellationToken);
                 }
             }
             finally
@@ -174,26 +184,42 @@ public static class DomainRateLimiter
                 {
                     // Backoff may have been turned off while stretched, so drop back to the rule's own pace
                     _multiplier = 1;
+                    _throttleStreak = 0;
                     Logger.Warning("{Domain} returned 429; backoff is off, not slowing down", domain);
+                    return;
+                }
+
+                // No request starts while paused, so a 429 arriving now was sent before the pause began and has
+                // already been answered by it; counting it would escalate once per request that was in flight
+                var now = Stopwatch.GetTimestamp();
+                if (_blockedUntil > now)
+                {
+                    Logger.Debug("{Domain} returned 429 for a request sent before the current pause", domain);
                     return;
                 }
 
                 // A stretched interval never exceeds the cap either (but never goes below the rule's own interval)
                 var maxMultiplier = Math.Clamp((int)(maxBackoff / interval), 1, MaxBackoffMultiplier);
                 _multiplier = Math.Min(_multiplier * 2, maxMultiplier);
+                _throttleStreak = Math.Min(_throttleStreak + 1, MaxThrottleStreak);
 
-                var pause = retryAfter is { } requested && requested > TimeSpan.Zero
-                    ? requested
-                    : interval * _multiplier;
+                // Retry-After is only a floor: a server that keeps answering 429 after waiting it out wants longer,
+                // so each 429 in a row doubles the pause until the cap
+                var basePause = interval * _multiplier;
+                if (retryAfter is { } requested && requested > basePause)
+                {
+                    basePause = requested;
+                }
+
+                var pause = basePause * Math.Pow(2, _throttleStreak - 1);
                 if (pause > maxBackoff)
                 {
                     pause = maxBackoff;
                 }
 
-                var until = Stopwatch.GetTimestamp() + (long)(pause.TotalSeconds * Stopwatch.Frequency);
-                _blockedUntil = Math.Max(_blockedUntil, until);
-                Logger.Warning("{Domain} returned 429; pausing for {Pause}, interval now {Multiplier}x", domain, pause,
-                    _multiplier);
+                _blockedUntil = now + (long)(pause.TotalSeconds * Stopwatch.Frequency);
+                Logger.Warning("{Domain} returned 429 ({Streak} in a row); pausing for {Pause}, interval now {Multiplier}x",
+                    domain, _throttleStreak, pause, _multiplier);
             }
         }
 
@@ -201,6 +227,7 @@ public static class DomainRateLimiter
         {
             lock (_backoffLock)
             {
+                _throttleStreak = 0;
                 if (_multiplier == 1 || ++_successStreak < RecoveryStreak)
                 {
                     return;

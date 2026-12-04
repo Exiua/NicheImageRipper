@@ -29,6 +29,16 @@ public sealed class NoBackoffTestRateLimitRule : IRateLimitRule
     public string SiteName => Site;
 }
 
+/// <summary>A rule with a short interval, so Retry-After rather than the stretched interval decides pauses.</summary>
+public sealed class EscalationTestRateLimitRule : IRateLimitRule
+{
+    public const string Domain = "escalate.test";
+
+    public IReadOnlyList<string> Domains => [Domain];
+    public int MaxRequests => 100;
+    public TimeSpan Interval => TimeSpan.FromMilliseconds(5);
+}
+
 public class DomainRateLimiterTest
 {
     public DomainRateLimiterTest()
@@ -117,6 +127,53 @@ public class DomainRateLimiterTest
 
         Assert.True(stopwatch.Elapsed >= TestRateLimitRule.Window * 2 - TimeSpan.FromMilliseconds(20),
             $"Elapsed {stopwatch.Elapsed}");
+    }
+
+    [Fact]
+    public async Task ConsecutiveThrottlesDoubleThePause()
+    {
+        var retryAfter = TimeSpan.FromMilliseconds(100);
+        var url = $"https://{EscalationTestRateLimitRule.Domain}/";
+        DomainRateLimiter.ReportThrottled(new Uri(url), retryAfter);
+        await DomainRateLimiter.WaitAsync(url, TestContext.Current.CancellationToken);
+
+        // Still 429 after waiting out Retry-After, so the next pause is twice as long
+        DomainRateLimiter.ReportThrottled(new Uri(url), retryAfter);
+        var stopwatch = Stopwatch.StartNew();
+        await DomainRateLimiter.WaitAsync(url, TestContext.Current.CancellationToken);
+
+        Assert.True(stopwatch.Elapsed >= retryAfter * 2 - TimeSpan.FromMilliseconds(20), $"Elapsed {stopwatch.Elapsed}");
+    }
+
+    [Fact]
+    public async Task ThrottlesDuringAPauseDoNotEscalateIt()
+    {
+        var retryAfter = TimeSpan.FromMilliseconds(100);
+        var uri = new Uri($"https://{EscalationTestRateLimitRule.Domain}/");
+        var stopwatch = Stopwatch.StartNew();
+        // Several requests in flight when the first 429 came back
+        DomainRateLimiter.ReportThrottled(uri, retryAfter);
+        DomainRateLimiter.ReportThrottled(uri, retryAfter);
+        DomainRateLimiter.ReportThrottled(uri, retryAfter);
+        await DomainRateLimiter.WaitAsync(uri, TestContext.Current.CancellationToken);
+
+        Assert.True(stopwatch.Elapsed < retryAfter * 2 - TimeSpan.FromMilliseconds(20), $"Elapsed {stopwatch.Elapsed}");
+    }
+
+    [Fact]
+    public async Task ASuccessResetsTheEscalation()
+    {
+        var retryAfter = TimeSpan.FromMilliseconds(100);
+        var uri = new Uri($"https://{EscalationTestRateLimitRule.Domain}/");
+        DomainRateLimiter.ReportThrottled(uri, retryAfter);
+        await DomainRateLimiter.WaitAsync(uri, TestContext.Current.CancellationToken);
+        DomainRateLimiter.ReportSuccess(uri);
+
+        DomainRateLimiter.ReportThrottled(uri, retryAfter);
+        var stopwatch = Stopwatch.StartNew();
+        await DomainRateLimiter.WaitAsync(uri, TestContext.Current.CancellationToken);
+
+        Assert.True(stopwatch.Elapsed < retryAfter * 2 - TimeSpan.FromMilliseconds(20), $"Elapsed {stopwatch.Elapsed}");
     }
 
     [Fact]
