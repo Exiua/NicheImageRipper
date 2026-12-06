@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using NicheImageRipper.Sdk.Common.ExtensionMethods;
 using NicheImageRipper.Sdk.Configuration;
 using NicheImageRipper.Sdk.Exceptions;
@@ -15,7 +16,7 @@ namespace NicheImageRipper.SiteModules.Modules.Telegram;
 ///     kept under AppData <c>Telegram/</c>, so the login code is only asked for the first time (or after Telegram ends
 ///     the session).
 /// </summary>
-internal static class TelegramClientProvider
+internal static partial class TelegramClientProvider
 {
     // FLOOD_WAITs up to this long are waited out by the client itself; longer ones throw
     private const int FloodRetryThresholdSeconds = 300;
@@ -344,6 +345,11 @@ internal static class TelegramClientProvider
             3 => LogEventLevel.Warning,
             _ => LogEventLevel.Error,
         };
+        // QR code login logs its login URL, which logs in to the account for whoever opens it
+        message = LoginTokenRegex().Replace(message, "tg://login?token=[redacted]");
         Logger.Write(serilogLevel, "WTelegram: {Message:l}", message);
     }
+
+    [GeneratedRegex(@"tg://login\?token=[\w-]+=*")]
+    private static partial Regex LoginTokenRegex();
 }
