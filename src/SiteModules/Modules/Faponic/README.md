@@ -1,0 +1,12 @@
+# Faponic
+
+**Parser:** `FaponicParser` (`ParserName`: `faponic`)
+**Sites:** https://faponic.com/
+**Fetch method:** Browser (Selenium) page scrape
+**Supported pages:** Model/profile pages
+
+## Quirks
+
+- Lazy loads the page (`ScrollBy`, 1000 ms pause) before scraping.
+- Each post in `//div[@id='content']` is either an image (`<img src>`) or a video (`a.play-video2`); video posts are visited individually and the first `<source>` `src` is taken.
+- Dir name from the link in `//div[@class='author-content']`.
