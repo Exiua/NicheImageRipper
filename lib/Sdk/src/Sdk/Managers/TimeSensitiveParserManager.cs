@@ -32,7 +32,27 @@ public sealed class TimeSensitiveParserStateManager : ITimeSensitiveParserStateM
     public List<string>? GetLinks(string parserKey, string ripUrl) =>
         State.GetValueOrDefault(Key(parserKey, ripUrl));
 
+    public bool HasLinks(string ripUrl) => State.Keys.Any(key => IsKeyFor(key, ripUrl));
+
+    public void RemoveLinks(string ripUrl)
+    {
+        var keys = State.Keys.Where(key => IsKeyFor(key, ripUrl)).ToList();
+        if (keys.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var key in keys)
+        {
+            State.Remove(key);
+        }
+
+        Save();
+    }
+
     private static string Key(string parserKey, string ripUrl) => $"{parserKey}:{ripUrl}";
+
+    private static bool IsKeyFor(string key, string ripUrl) => key.EndsWith($":{ripUrl}", StringComparison.Ordinal);
 
     private void Save() => JsonUtility.Serialize(StatePath, State);
 }

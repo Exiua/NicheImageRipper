@@ -71,5 +71,6 @@ public interface IBackendConnector : IAsyncInitialization
     public Task<Version> GetCurrentVersionAsync(CancellationToken cancellationToken = default);
     public Task<UpdateCheckResponse> CheckForUpdateAsync(CancellationToken cancellationToken = default);
     public Task ClearCacheAsync(CancellationToken cancellationToken = default);
+    public Task<CleanStartResult> PrepareCleanStartAsync(CancellationToken cancellationToken = default);
     public Task SaveStateAsync(CancellationToken cancellationToken = default);
 }

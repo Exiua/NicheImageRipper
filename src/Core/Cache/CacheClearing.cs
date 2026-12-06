@@ -35,17 +35,28 @@ public class CacheClearing
 
         foreach (var type in owners)
         {
-            try
-            {
-                var method = type.GetMethod(nameof(ICacheOwner.ClearCache),
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!;
-                method.Invoke(null, null);
-                Logger.Debug("Cleared cache for {Type}", type.Name);
-            }
-            catch (Exception e)
-            {
-                Logger.Warning(e, "Failed to clear cache for {Type}", type.Name);
-            }
+            ClearFor(type);
+        }
+    }
+
+    /// <summary>Clears the cache of <paramref name="type"/>, if it's an <see cref="ICacheOwner"/>.</summary>
+    public static void ClearFor(Type type)
+    {
+        if (type.IsAbstract || !typeof(ICacheOwner).IsAssignableFrom(type))
+        {
+            return;
+        }
+
+        try
+        {
+            var method = type.GetMethod(nameof(ICacheOwner.ClearCache),
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!;
+            method.Invoke(null, null);
+            Logger.Debug("Cleared cache for {Type}", type.Name);
+        }
+        catch (Exception e)
+        {
+            Logger.Warning(e, "Failed to clear cache for {Type}", type.Name);
         }
     }
 }

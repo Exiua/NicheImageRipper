@@ -145,6 +145,11 @@ public class RemoteRipperClient : IRipperClient
         return _backendConnector.ClearCacheAsync(cancellationToken);
     }
 
+    public Task<CleanStartResult> PrepareCleanStart(CancellationToken cancellationToken = default)
+    {
+        return _backendConnector.PrepareCleanStartAsync(cancellationToken);
+    }
+
     public Task<int> GetHistoryCount(CancellationToken cancellationToken = default)
     {
         return _backendConnector.GetHistoryCountAsync(cancellationToken);

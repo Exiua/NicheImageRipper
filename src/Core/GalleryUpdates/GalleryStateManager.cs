@@ -148,6 +148,16 @@ public sealed class GalleryStateManager
         }
     }
 
+    /// <summary>Forgets everything ripped from the gallery, so its next rip downloads it all again.</summary>
+    public void RemoveState(string url)
+    {
+        lock (_databaseLock)
+        {
+            // Its items go with it (ON DELETE CASCADE)
+            _connection.Execute("DELETE FROM gallery_state WHERE Url = @url;", new { url });
+        }
+    }
+
     private long GetGalleryId(string url, SQLiteTransaction transaction) =>
         _connection.ExecuteScalar<long>("SELECT id FROM gallery_state WHERE Url = @url;", new { url }, transaction);
 

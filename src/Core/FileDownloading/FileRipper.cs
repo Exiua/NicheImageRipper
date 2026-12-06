@@ -164,6 +164,12 @@ public class FileRipper : IDisposable
     /// </summary>
     public bool LastRipFinished { get; private set; } = true;
 
+    /// <summary>
+    ///     URL whose download folder is deleted the next time it's parsed, so it's ripped from scratch. Cleared once
+    ///     the folder is gone.
+    /// </summary>
+    public string? CleanStartUrl { get; set; }
+
     private FileDownloadStrategyRegistry StrategyRegistry { get; }
     private IReadOnlyList<IRequestHeaderModifier> HeaderModifiers { get; }
     private IReadOnlyList<IDownloadErrorHandler> ErrorHandlers { get; }
@@ -398,6 +404,12 @@ public class FileRipper : IDisposable
         NoNewItems = false;
         var fullPath = Path.Combine(SavePath, FolderInfo.DirectoryName);
         Logger.Debug("Dir Length: {DirLength}", fullPath.Length);
+        if (CleanStartUrl == GivenUrl)
+        {
+            DeleteDirectoryForCleanStart(fullPath);
+            CleanStartUrl = null;
+        }
+
         Directory.CreateDirectory(fullPath);
 
         if (updatePlan is not null && PrepareGalleryUpdate(updatePlan, fullPath))
@@ -445,6 +457,55 @@ public class FileRipper : IDisposable
         {
             CompleteGalleryUpdate(updatePlan, fullPath);
         }
+    }
+
+    /// <summary>Deletes the rip's download folder, refusing anything that isn't a folder inside <see cref="SavePath"/>.</summary>
+    private void DeleteDirectoryForCleanStart(string fullPath)
+    {
+        var root = Path.GetFullPath(SavePath);
+        var target = Path.GetFullPath(fullPath);
+        // A blank or "." directory name would otherwise wipe every rip in the save path
+        if (!FilesystemUtility.IsWithinDirectory(root, FolderInfo.DirectoryName) ||
+            Path.GetRelativePath(root, target) == ".")
+        {
+            Logger.Warning("Not deleting {Path} for a clean start: it isn't a folder inside the save path", target);
+            return;
+        }
+
+        if (!Directory.Exists(target))
+        {
+            return;
+        }
+
+        Directory.Delete(target, recursive: true);
+        Logger.Information("Deleted {Path} for a clean start", target);
+    }
+
+    /// <summary>Whether the saved <see cref="RipIndexPath"/> resume position belongs to <paramref name="url"/>.</summary>
+    internal static bool HasSavedPosition(string url)
+    {
+        try
+        {
+            return File.ReadAllText(RipIndexPath).Split("|")[0] == url;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     Deletes the resume position if it's <paramref name="url"/>'s, and the saved download stats and hashes. Those
+    ///     aren't keyed by URL, but are picked up by whichever rip runs next, so they'd be applied to this one anyway.
+    /// </summary>
+    internal static void ClearSavedState(string url)
+    {
+        if (HasSavedPosition(url))
+        {
+            File.Delete(RipIndexPath);
+        }
+
+        File.Delete(RipStatePath);
     }
 
     /// <summary>

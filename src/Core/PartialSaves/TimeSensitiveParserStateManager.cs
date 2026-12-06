@@ -153,4 +153,29 @@ public sealed class TimeSensitiveParserStateManager : ITimeSensitiveParserStateM
             return links;
         }
     }
+
+    /// <inheritdoc/>
+    public bool HasLinks(string ripUrl)
+    {
+        lock (_databaseLock)
+        {
+            const string query = "SELECT EXISTS (SELECT 1 FROM time_sensitive_parser_state WHERE Url = @Url);";
+            using var cmd = new SQLiteCommand(query, _connection);
+            cmd.Parameters.AddWithValue("@Url", ripUrl);
+            return Convert.ToBoolean(cmd.ExecuteScalar());
+        }
+    }
+
+    /// <inheritdoc/>
+    public void RemoveLinks(string ripUrl)
+    {
+        lock (_databaseLock)
+        {
+            // The links go with their state rows (ON DELETE CASCADE)
+            const string query = "DELETE FROM time_sensitive_parser_state WHERE Url = @Url;";
+            using var cmd = new SQLiteCommand(query, _connection);
+            cmd.Parameters.AddWithValue("@Url", ripUrl);
+            cmd.ExecuteNonQuery();
+        }
+    }
 }

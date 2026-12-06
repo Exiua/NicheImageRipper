@@ -427,6 +427,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
 
     public ReactiveCommand<CancellationToken, Unit> RipCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> ClearCacheCommand { get; }
+    public ReactiveCommand<CancellationToken, Unit> CleanStartCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> DequeueUrlsCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> ClearQueueCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> SaveQueueAndClearCommand { get; }
@@ -488,6 +489,9 @@ public abstract class MainWindowViewModelBase : ViewModelBase
             this.WhenAnyValue(x => x.QueueCount, count => count > 0));
         SaveQueueAndClearCommand = ReactiveCommand.CreateFromTask<CancellationToken>(SaveQueueAndClear,
             this.WhenAnyValue(x => x.QueueCount, count => count > 0));
+        CleanStartCommand = ReactiveCommand.CreateFromTask<CancellationToken>(CleanStart,
+            this.WhenAnyValue(x => x.QueueCount, x => x.CurrentUrl, x => x.CanRip,
+                (count, currentUrl, canRip) => count > 0 && currentUrl is null && canRip));
         ClearLogCommand = ReactiveCommand.Create(() => LogTextSource.Clear());
         LoadUnfinishedUrlsCommand = ReactiveCommand.CreateFromTask<CancellationToken>(LoadUnfinishedUrls);
         ReRipUrlCommand = ReactiveCommand.CreateFromTask<string>(Rerip);
@@ -759,6 +763,63 @@ public abstract class MainWindowViewModelBase : ViewModelBase
             Logger.LogError(e, "Failed to save and clear the queue");
             Notify("Couldn't save the queue; it hasn't been cleared", "Save and clear queue", NotificationType.Error);
         }
+    }
+
+    /// <summary>
+    ///     Rips the URL at the head of the queue from scratch: if it was ripped before or left unfinished, its download
+    ///     folder and everything saved about it is deleted first. Otherwise it's just ripped.
+    /// </summary>
+    private async Task CleanStart(CancellationToken cancellationToken = default)
+    {
+        var url = UrlQueue.FirstOrDefault();
+        if (url is null)
+        {
+            return;
+        }
+
+        var message = $"Clean start {url}?\n" +
+                      "If it was ripped before or left unfinished, its download folder and everything saved about it " +
+                      "(resume position, cached links, gallery update state) are deleted before it's ripped again.";
+        var confirmation = await ShowConfirmationDialog.Handle(new ConfirmationViewModel { Message = message });
+        if (confirmation?.Confirmed != true)
+        {
+            return;
+        }
+
+        if (RipInProgress)
+        {
+            Notify("Can't clean start while ripping", "Clean start", NotificationType.Warning);
+            return;
+        }
+
+        CleanStartResult result;
+        try
+        {
+            result = await RipperClient.PrepareCleanStart(cancellationToken);
+        }
+        catch (Exception e)
+        {
+            Logger.LogError(e, "Failed to prepare a clean start");
+            Notify("Couldn't clear the previous rip; nothing was ripped", "Clean start", NotificationType.Error);
+            return;
+        }
+
+        switch (result.Outcome)
+        {
+            case CleanStartOutcome.Busy:
+                Notify("Can't clean start while ripping", "Clean start", NotificationType.Warning);
+                return;
+            case CleanStartOutcome.QueueEmpty:
+                return;
+            case CleanStartOutcome.NoPreviousRip:
+                Notify($"No previous rip of {result.Url}, ripping it normally", "Clean start");
+                break;
+            case CleanStartOutcome.Cleaned:
+                Logger.LogInformation("Cleared the previous rip of {Url}", result.Url);
+                break;
+        }
+
+        await Task.Run(() => Rip(cancellationToken), cancellationToken);
     }
 
     private async Task QueueAndRip(CancellationToken cancellationToken = default)

@@ -332,35 +332,126 @@ public partial class NicheImageRipper : IDisposable
     /// <summary>Rips queued URLs until the queue is empty, or stops early when nothing more can be saved.</summary>
     public async Task<RipStopReason> Rip(CancellationToken cancellationToken = default)
     {
-        Ripper ??= new FileRipper(WebDriverPool, FilenameScheme, UnzipProtocol, PostDownloadAction);
-        Ripper.OnProgressChanged += OnProgressChangedHandler;
-        Logger.Debug("Ripper created");
-        Logger.Debug("Starting rip");
-        while (UrlQueue.Count != 0)
+        Interlocked.Exchange(ref _ripping, 1);
+        try
         {
-            Logger.Debug("Queue size: {QueueCount}", UrlQueue.Count);
-            var result = await RipUrl(cancellationToken);
-            switch (result.Outcome)
+            Ripper ??= new FileRipper(WebDriverPool, FilenameScheme, UnzipProtocol, PostDownloadAction);
+            Ripper.OnProgressChanged += OnProgressChangedHandler;
+            if (_cleanStartUrl is not null)
             {
-                case RipUrlOutcome.OutOfDiskSpace:
-                    // Every later download would fail the same way, so stop rather than fail through the whole queue
-                    return RipStopReason.OutOfDiskSpace;
-                case RipUrlOutcome.Ripped:
-                    Logger.Debug("Ripped URL: {Url:l}", result.Url);
-                    if (!Ripper.NoNewItems)
-                    {
-                        UpdateHistory(Ripper.FolderInfo, result.Url);
-                    }
-
-                    break;
-                case RipUrlOutcome.QueueEmpty:
-                    break;
+                Ripper.CleanStartUrl = _cleanStartUrl;
+                _cleanStartUrl = null;
             }
 
-            SaveUnfinishedUrlsToDisk(); // Save after each rip to avoid data loss
+            Logger.Debug("Ripper created");
+            Logger.Debug("Starting rip");
+            while (UrlQueue.Count != 0)
+            {
+                Logger.Debug("Queue size: {QueueCount}", UrlQueue.Count);
+                var result = await RipUrl(cancellationToken);
+                switch (result.Outcome)
+                {
+                    case RipUrlOutcome.OutOfDiskSpace:
+                        // Every later download would fail the same way, so stop rather than fail through the whole queue
+                        return RipStopReason.OutOfDiskSpace;
+                    case RipUrlOutcome.Ripped:
+                        Logger.Debug("Ripped URL: {Url:l}", result.Url);
+                        if (!Ripper.NoNewItems)
+                        {
+                            UpdateHistory(Ripper.FolderInfo, result.Url);
+                        }
+
+                        break;
+                    case RipUrlOutcome.QueueEmpty:
+                        break;
+                }
+
+                SaveUnfinishedUrlsToDisk(); // Save after each rip to avoid data loss
+            }
+
+            return RipStopReason.QueueFinished;
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _ripping, 0);
+        }
+    }
+
+    private int _ripping;
+
+    // Handed to the FileRipper when the next rip starts, since it isn't created until then
+    private string? _cleanStartUrl;
+
+    /// <summary>Whether <see cref="Rip"/> is running.</summary>
+    public bool IsRipping => Volatile.Read(ref _ripping) != 0;
+
+    /// <summary>
+    ///     Gets the URL at the head of the queue ready to be ripped from scratch by the next <see cref="Rip"/>. If it was
+    ///     ripped before or a rip of it was left unfinished, its resume position, rip state, partial save, gallery update
+    ///     state, cached links and its site's parser cache are cleared, and its download folder is deleted once the rip
+    ///     has parsed it. Otherwise nothing is changed, and it's ripped normally. Doesn't start the rip.
+    /// </summary>
+    public CleanStartResult PrepareCleanStart()
+    {
+        if (IsRipping)
+        {
+            return new CleanStartResult(CleanStartOutcome.Busy, CurrentUrl);
         }
 
-        return RipStopReason.QueueFinished;
+        string url;
+        lock (_urlQueueLock)
+        {
+            if (UrlQueue.Count == 0)
+            {
+                return new CleanStartResult(CleanStartOutcome.QueueEmpty, null);
+            }
+
+            url = UrlQueue[0];
+        }
+
+        if (!HasPreviousRip(url))
+        {
+            Logger.Information("Nothing saved from a previous rip of {Url:l}; ripping it normally", url);
+            return new CleanStartResult(CleanStartOutcome.NoPreviousRip, url);
+        }
+
+        Logger.Information("Clearing everything saved from previous rips of {Url:l} for a clean start", url);
+        FileRipper.ClearSavedState(url);
+        PartialSaves.PartialSaveManager.Instance.RemovePartialSave(url);
+        GalleryUpdates.GalleryStateManager.Instance.RemoveState(url);
+        Sdk.Managers.TimeSensitiveParserStateManager.Instance.RemoveLinks(url);
+        if (ResolveParserType(url) is { } parserType)
+        {
+            CacheClearing.ClearFor(parserType);
+        }
+
+        _cleanStartUrl = url;
+        return new CleanStartResult(CleanStartOutcome.Cleaned, url);
+    }
+
+    /// <summary>Whether <paramref name="url"/> was ripped before, or a rip of it left anything behind to resume from.</summary>
+    private bool HasPreviousRip(string url)
+    {
+        return HistoryDb.GetHistoryByUrl(url) is not null ||
+               GetCurrentRipFiles().Url == url || // the last rip, stopped part way
+               FileRipper.HasSavedPosition(url) ||
+               PartialSaves.PartialSaveManager.Instance.GetPartialSave(url) is not null ||
+               GalleryUpdates.GalleryStateManager.Instance.GetState(url) is not null ||
+               Sdk.Managers.TimeSensitiveParserStateManager.Instance.HasLinks(url);
+    }
+
+    private Type? ResolveParserType(string url)
+    {
+        try
+        {
+            var (siteName, _) = UrlUtility.SiteCheck(url, new Dictionary<string, string>());
+            return HtmlParserFactory.ResolveType(siteName);
+        }
+        catch (RipperException e)
+        {
+            Logger.Debug(e, "No parser for {Url}, so no parser cache to clear", url);
+            return null;
+        }
     }
 
     private enum RipUrlOutcome
@@ -516,6 +607,12 @@ public partial class NicheImageRipper : IDisposable
         }
         finally
         {
+            // A clean start only applies to this attempt at the URL, not to it being queued again later
+            if (Ripper!.CleanStartUrl == url)
+            {
+                Ripper.CleanStartUrl = null;
+            }
+
             if (CurrentUrl is not null)
             {
                 CurrentUrl = null;

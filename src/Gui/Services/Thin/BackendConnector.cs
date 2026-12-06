@@ -253,6 +253,11 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
         return SendAsync<Unit>(HttpMethod.Post, "api/state/clear-cache", cancellationToken);
     }
 
+    public Task<CleanStartResult> PrepareCleanStartAsync(CancellationToken cancellationToken = default)
+    {
+        return SendAsync<CleanStartResult>(HttpMethod.Post, "api/state/clean-start", cancellationToken);
+    }
+
     public Task SaveStateAsync(CancellationToken cancellationToken = default)
     {
         return SendAsync<Unit>(HttpMethod.Post, "api/state/save", cancellationToken);

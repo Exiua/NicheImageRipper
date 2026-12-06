@@ -152,6 +152,11 @@ public class LocalRipperClient : IRipperClient
         return Task.CompletedTask;
     }
 
+    public Task<CleanStartResult> PrepareCleanStart(CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(_ripper.PrepareCleanStart());
+    }
+
     public Task<int> GetHistoryCount(CancellationToken cancellationToken = default)
     {
         return Task.FromResult(NicheImageRipper.Core.NicheImageRipper.GetHistoryCount());

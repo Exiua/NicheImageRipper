@@ -50,6 +50,11 @@ public interface IRipperClient : IAsyncInitialization, IDisposable
     public Task<UpdateCheckResponse> CheckForUpdate(CancellationToken cancellationToken = default);
     public Task<List<HistoryEntry>> GetHistoryPage(int start, int offset, HistoryFilter? filter = null, CancellationToken cancellationToken = default);
     public Task ClearCache(CancellationToken cancellationToken = default);
+    /// <summary>
+    ///     Clears what earlier rips of the URL at the head of the queue left behind (its download folder is deleted
+    ///     once the next rip parses it), or leaves everything as is if there was no earlier rip. Doesn't start ripping.
+    /// </summary>
+    public Task<CleanStartResult> PrepareCleanStart(CancellationToken cancellationToken = default);
     public Task<int> GetHistoryCount(CancellationToken cancellationToken = default);
     public Task SkipCurrentEntry(CancellationToken cancellationToken = default);
 }

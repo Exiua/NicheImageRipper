@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using NicheImageRipper.Core.DataStructures;
 using NicheImageRipper.Service.Singletons;
 
 namespace NicheImageRipper.Service.Controllers;
@@ -67,5 +68,13 @@ public class StateController(ILogger<StateController> logger, INicheImageRipperS
         logger.LogInformation("Clearing cache");
         nicheImageRipperSingleton.ClearCache();
         return Ok();
+    }
+
+    /// <summary>Clears what earlier rips of the URL at the head of the queue left behind. Doesn't start ripping.</summary>
+    [HttpPost("clean-start")]
+    public ActionResult<CleanStartResult> PrepareCleanStart()
+    {
+        logger.LogInformation("Preparing a clean start");
+        return Ok(nicheImageRipperSingleton.PrepareCleanStart());
     }
 }

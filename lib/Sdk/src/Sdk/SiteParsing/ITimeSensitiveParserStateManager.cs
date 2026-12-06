@@ -16,4 +16,10 @@ public interface ITimeSensitiveParserStateManager
     /// <param name="ripUrl">The URL originally given to <c>Rip</c>/<c>ParseSite</c>.</param>
     /// <returns>The cached links in original order, or null if no cached state exists for this (parserKey, ripUrl) pair.</returns>
     public List<string>? GetLinks(string parserKey, string ripUrl);
+
+    /// <summary>Whether any parser has links cached for <paramref name="ripUrl"/>.</summary>
+    public bool HasLinks(string ripUrl);
+
+    /// <summary>Removes the links every parser cached for <paramref name="ripUrl"/>.</summary>
+    public void RemoveLinks(string ripUrl);
 }

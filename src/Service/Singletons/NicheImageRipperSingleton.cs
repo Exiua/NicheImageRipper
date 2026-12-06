@@ -321,6 +321,14 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
         Core.NicheImageRipper.ClearCache();
     }
 
+    public CleanStartResult PrepareCleanStart()
+    {
+        // The Core only knows it's ripping once the rip task has started
+        return IsRipping
+            ? new CleanStartResult(CleanStartOutcome.Busy, _ripper.CurrentUrl)
+            : _ripper.PrepareCleanStart();
+    }
+
     public Task Save(CancellationToken cancellationToken = default)
     {
         return _ripper.SaveData(cancellationToken: cancellationToken);
