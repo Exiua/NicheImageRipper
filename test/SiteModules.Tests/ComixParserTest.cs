@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Buffers.Text;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using NicheImageRipper.Sdk.DataStructures;
@@ -25,15 +26,15 @@ public class ComixParserTest
     }
 
     [Fact]
-    public void SignatureIsTruncatedHmacOfTheCanonicalUrl()
+    public void SignatureIsTruncatedHmacOfThePrefixedCanonicalUrl()
     {
         var hmacKey = Encoding.UTF8.GetBytes("comix-test-key");
         var siteKey = ComixSiteKey.FromMaterial("k1", MakeMaterial(hmacKey, new byte[1024]));
         KeyValuePair<string, string>[] query = [new("page", "2"), new("order[number]", "desc")];
 
-        var expected = HMACSHA256.HashData(hmacKey, "/manga/abc/chapters?order[number]=desc&page=2"u8);
+        var expected = HMACSHA256.HashData(hmacKey, "z|/manga/abc/chapters?order[number]=desc&page=2"u8);
 
-        Assert.Equal($"k1.{Base64Url.EncodeToString(expected.AsSpan(0, 12))}",
+        Assert.Equal($"k1~{Base64Url.EncodeToString(expected.AsSpan(0, 12))}",
             siteKey.Sign("/api/v1/manga/abc/chapters", query));
     }
 
@@ -55,11 +56,17 @@ public class ComixParserTest
     }
 
     [Fact]
-    public void DecryptXorsWithTheMaskFromTheGivenOffset()
+    public void DecryptXorsWithTheMaskFromTheGivenOffsetThenInflates()
     {
         var mask = Enumerable.Range(0, 1024).Select(i => (byte)(i * 31 + 5)).ToArray();
         var siteKey = ComixSiteKey.FromMaterial("k1", MakeMaterial([1, 2, 3], mask));
-        var plain = Encoding.UTF8.GetBytes("{\"result\":{\"title\":\"Test\"}}");
+        var compressed = new MemoryStream();
+        using (var deflater = new DeflateStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            deflater.Write("{\"result\":{\"title\":\"Test\"}}"u8);
+        }
+
+        var plain = compressed.ToArray();
         const int start = 1020 + 1024 * 3; // wraps around the end of the mask
         var data = new byte[plain.Length + 2];
         BinaryPrimitives.WriteUInt16BigEndian(data, start);
@@ -68,7 +75,36 @@ public class ComixParserTest
             data[i + 2] = (byte)(plain[i] ^ mask[(start + i) % 1024]);
         }
 
-        Assert.Equal("{\"result\":{\"title\":\"Test\"}}", siteKey.Decrypt(Convert.ToBase64String(data)));
+        Assert.Equal("{\"result\":{\"title\":\"Test\"}}", siteKey.Decrypt(data));
+    }
+
+    [Fact]
+    public void KeyIsReadFromTheSecureModule()
+    {
+        // Shaped like the module: state on a global holder object, read from browser globals, a browser API the
+        // stand-ins don't cover failing once the key is set up, and an export list
+        const string source = """
+            const g=globalThis,vm=g.vm_ab12||(g.vm_ab12={"__proto__":null});
+            vm.f={kid:"k"+location.host.length+navigator.appCodeName.length,material(){const m=new Uint8Array(1088);for(let i=0;i<1088;i++)m[i]=(i*7)&255;return m}};
+            document.createElement("div");
+            export{vm as a};
+            """;
+        var material = Enumerable.Range(0, 1088).Select(i => (byte)(i * 7)).ToArray();
+        KeyValuePair<string, string>[] query = [new("page", "1")];
+
+        var key = ComixKeyReader.Read(source, "https://comix.to", "Mozilla/5.0");
+
+        Assert.NotNull(key);
+        Assert.Equal("k87", key.Id);
+        Assert.Equal(ComixSiteKey.FromMaterial("k87", material).Sign("/api/v1/manga", query),
+            key.Sign("/api/v1/manga", query));
+    }
+
+    [Fact]
+    public void ScriptsWithoutAKeyGiveNone()
+    {
+        Assert.Null(ComixKeyReader.Read("""globalThis.vm={f:{kid:"k1",material(){return new Uint8Array(16)}}};""",
+            "https://comix.to", "Mozilla/5.0"));
     }
 
     [Theory]

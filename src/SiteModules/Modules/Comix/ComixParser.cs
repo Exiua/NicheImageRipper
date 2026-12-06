@@ -1,11 +1,17 @@
-using System.Collections.ObjectModel;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Acornima;
+using HtmlAgilityPack;
 using NicheImageRipper.Sdk.Configuration;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Enums;
 using NicheImageRipper.Sdk.Exceptions;
+using NicheImageRipper.Sdk.Features;
 using NicheImageRipper.Sdk.SiteParsing;
+using NicheImageRipper.Sdk.Utility;
 using NicheImageRipper.SiteModules.Modules.Comix.Models;
 using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
@@ -13,9 +19,9 @@ namespace NicheImageRipper.SiteModules.Modules.Comix;
 
 /// <summary>
 ///     Rips a whole title or a single chapter from comix.to. The API needs every URL signed and encrypts some response
-///     bodies, with a key that lives in the site's <c>apicore</c> script. The parser imports that script in the browser
-///     to read the key, then signs and decrypts in C#. API calls go through the browser's <c>fetch</c>, so they carry
-///     the <c>waf_pass</c> cookie, User-Agent and TLS fingerprint that passed the site's Turnstile check.
+///     bodies, with a key that lives in the site's <c>apicore</c> script. The parser runs that script in Jint to read
+///     the key (see <see cref="ComixKeyReader"/>) and talks to the site over HTTP. The browser is only used when the
+///     site asks for its Turnstile check, which needs a visible one (see <see cref="PassSiteCheckAsync"/>).
 /// </summary>
 public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlParser, IUpdatableHtmlParser
 {
@@ -33,13 +39,18 @@ public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlP
     public GalleryUpdateContext? UpdateContext { get; set; }
 
     private const string ApiPrefix = "/api/v1";
-    private const string EncryptedBodyVersion = "2";
+    private const string EncryptedBodyVersion = "3";
     private const string CaptchaRequired = "captcha_required";
     private static readonly HashSet<string> KeyRefusals = ["key_retired", "invalid_token"];
     private const string WafChallengePath = "/@waf/challenge";
+    private const string WafVerifyPath = "/@waf/verify";
     private const string WafPassCookie = "waf_pass";
     private const int ChapterPageLimit = 100;
-    private static readonly TimeSpan SiteCheckTimeout = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan SiteCheckTimeout = TimeSpan.FromMinutes(3);
+    private const string SitePassFile = "comix_site_pass.json";
+    private const int FlareSolverrAttempts = 4;
+    private static readonly TimeSpan FlareSolverrRetryDelay = TimeSpan.FromSeconds(5);
+    private static readonly SemaphoreSlim SitePassFileLock = new(1, 1);
     private static readonly TimeSpan BadGatewayRetryDelay = TimeSpan.FromSeconds(5);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -48,6 +59,8 @@ public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlP
     private string? _keyBuild;
     private string? _rereadForBuild;
     private DateTime _nextApiCall = DateTime.MinValue;
+    private readonly CookieContainer _cookies = new();
+    private string _userAgent = Config.UserAgent;
 
     /// <summary>Item keys of the links the last <see cref="Parse"/> returned, by URL.</summary>
     private readonly Dictionary<string, string> _itemKeys = [];
@@ -56,7 +69,15 @@ public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlP
                        FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, requestHeaders,
         IHtmlParser.GetFilenameScheme<ComixParser>(filenameScheme))
     {
+        HttpClient = RateLimitingHandler.CreateClient(new HttpClientHandler
+        {
+            CookieContainer = _cookies,
+            AutomaticDecompression = DecompressionMethods.All
+        });
     }
+
+    // Everything goes over HTTP; the browser is only opened for the site check
+    protected override bool RequiresNavigation => false;
 
     /// <summary>
     ///     Gets the page images of every chapter of a title (one upload per chapter, see
@@ -71,8 +92,7 @@ public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlP
                      throw new RipperException($"Not a Comix title or chapter URL: {GivenUrl}");
         _origin = target.Origin;
         _itemKeys.Clear();
-        Driver.Manage().Timeouts().AsynchronousJavaScript = TimeSpan.FromSeconds(60);
-        await PassSiteCheckAsync(force: false, cancellationToken);
+        await LoadSitePassAsync(cancellationToken);
 
         var manga = (await GetAsync<ComixResponse<ComixManga>>($"manga/{target.MangaId}", [], cancellationToken))
             .Result;
@@ -172,6 +192,10 @@ public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlP
 
     #region API
 
+    private const string HtmlAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+    private const string ScriptAccept = "*/*";
+    private const string ApiAccept = "application/json";
+
     /// <summary>
     ///     Signs and sends an API GET, decrypting the body when the response says it's encrypted. Retries once after
     ///     a site check, a retired key or a 502, like the site's own client.
@@ -183,24 +207,25 @@ public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlP
         var path = $"{ApiPrefix}/{relativePath}";
         var url = BuildUrl(path, query, key.Sign(path, query));
         await PaceAsync(cancellationToken);
-        var response = BrowserFetch(url);
-        if (response.Status is >= 200 and < 300)
+        using var response = await SendAsync(url, ApiAccept, xhr: true, cancellationToken);
+        var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        var encrypted = GetHeader(response, "x-enc") == EncryptedBodyVersion;
+        var body = encrypted ? "" : Encoding.UTF8.GetString(bytes);
+        var onSiteCheck = IsSiteCheck(response);
+        if (response.IsSuccessStatusCode && !onSiteCheck)
         {
-            NoteBuild(response.BuildId);
-            var body = response.EncryptionVersion == EncryptedBodyVersion
-                ? key.Decrypt(Deserialize<ComixEncryptedBody>(response.Body, relativePath).E)
-                : response.Body;
-            return Deserialize<T>(body, relativePath);
+            NoteBuild(GetHeader(response, "x-build-id"));
+            return Deserialize<T>(encrypted ? key.Decrypt(bytes) : body, relativePath);
         }
 
-        var refusal = TryReadRefusal(response);
+        var refusal = onSiteCheck ? null : TryReadRefusal(response, body);
         var reason = refusal?.Error ?? refusal?.CodeText;
         if (!retried)
         {
-            if (refusal?.Error == CaptchaRequired)
+            if (onSiteCheck || refusal?.Error == CaptchaRequired)
             {
-                Logger.Debug("Comix asked for a site check on {Path}", relativePath);
-                await PassSiteCheckAsync(force: true, cancellationToken);
+                Logger.Debug("Comix asked for its site check on {Path}", relativePath);
+                await PassSiteCheckAsync(cancellationToken);
                 return await GetAsync<T>(relativePath, query, cancellationToken, retried: true);
             }
 
@@ -211,16 +236,64 @@ public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlP
                 return await GetAsync<T>(relativePath, query, cancellationToken, retried: true);
             }
 
-            if (response.Status == 502)
+            if (response.StatusCode == HttpStatusCode.BadGateway)
             {
                 await Task.Delay(BadGatewayRetryDelay, cancellationToken);
                 return await GetAsync<T>(relativePath, query, cancellationToken, retried: true);
             }
         }
 
-        throw new RipperException(
-            $"Comix API returned {response.Status} for {relativePath}{(reason is null ? "" : $" ({reason})")}");
+        throw new RipperException($"Comix API returned {(int)response.StatusCode} for {relativePath}" +
+                                  (onSiteCheck ? " (site check)" : reason is null ? "" : $" ({reason})"));
     }
+
+    /// <summary>A page or script from the site, passing the site check first if the request is sent to it.</summary>
+    private async Task<string> FetchSiteTextAsync(string url, string accept, CancellationToken cancellationToken,
+                                                  bool retried = false)
+    {
+        using var response = await SendAsync(url, accept, xhr: false, cancellationToken);
+        if (IsSiteCheck(response))
+        {
+            if (retried)
+            {
+                throw new RipperException("Comix still asked for its site check after it was passed");
+            }
+
+            await PassSiteCheckAsync(cancellationToken);
+            return await FetchSiteTextAsync(url, accept, cancellationToken, retried: true);
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new RipperException($"Comix returned {(int)response.StatusCode} for {url}");
+        }
+
+        return await response.Content.ReadAsStringAsync(cancellationToken);
+    }
+
+    private Task<HttpResponseMessage> SendAsync(string url, string accept, bool xhr,
+                                                CancellationToken cancellationToken)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(_origin), url));
+        // The User-Agent of whatever passed the site check, in case the pass is tied to it
+        request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
+        request.Headers.TryAddWithoutValidation("Accept", accept);
+        request.Headers.Referrer = new Uri(_origin + "/");
+        if (xhr)
+        {
+            request.Headers.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
+            request.Headers.TryAddWithoutValidation("X-Rt", "0");
+        }
+
+        return HttpClient.SendAsync(request, cancellationToken);
+    }
+
+    /// <summary>Whether the request was redirected to the site check.</summary>
+    private static bool IsSiteCheck(HttpResponseMessage response) =>
+        response.RequestMessage?.RequestUri?.AbsolutePath == WafChallengePath;
+
+    private static string? GetHeader(HttpResponseMessage response, string name) =>
+        response.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
 
     private static string BuildUrl(string path, IEnumerable<KeyValuePair<string, string>> query, string signature)
     {
@@ -256,16 +329,17 @@ public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlP
         }
     }
 
-    private static ComixApiRefusal? TryReadRefusal(FetchResult response)
+    private static ComixApiRefusal? TryReadRefusal(HttpResponseMessage response, string body)
     {
-        if (response.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true)
+        if (response.Content.Headers.ContentType?.MediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) !=
+            true)
         {
             return null;
         }
 
         try
         {
-            return JsonSerializer.Deserialize<ComixApiRefusal>(response.Body, JsonOptions);
+            return JsonSerializer.Deserialize<ComixApiRefusal>(body, JsonOptions);
         }
         catch (JsonException)
         {
@@ -273,146 +347,311 @@ public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlP
         }
     }
 
-    private const string FetchScript = """
-        const [url, done] = [arguments[0], arguments[arguments.length - 1]];
-        fetch(url, {
-            credentials: 'include',
-            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-Rt': '0' }
-        }).then(async r => done({
-            status: r.status,
-            enc: r.headers.get('x-enc'),
-            build: r.headers.get('x-build-id'),
-            type: r.headers.get('content-type'),
-            body: await r.text()
-        }), e => done({ status: 0, error: String(e) }));
-        """;
-
-    private sealed record FetchResult(int Status, string? EncryptionVersion, string? BuildId, string? ContentType,
-                                      string Body);
-
-    /// <summary>Runs a same-origin <c>fetch</c> in the browser, so it goes out with the browser's cookies.</summary>
-    private FetchResult BrowserFetch(string url)
-    {
-        var result = Driver.ExecuteAsyncScript(FetchScript, url) as IDictionary<string, object?> ??
-                     throw new RipperException("The Comix fetch script returned nothing");
-        var status = Convert.ToInt32(result["status"]);
-        if (status == 0)
-        {
-            throw new RipperException($"Comix API request failed in the browser: {Get(result, "error")}");
-        }
-
-        return new FetchResult(status, Get(result, "enc"), Get(result, "build"), Get(result, "type"),
-            Get(result, "body") ?? "");
-    }
-
-    private static string? Get(IDictionary<string, object?> result, string name) =>
-        result.TryGetValue(name, out var value) ? value as string : null;
-
     #endregion
 
     #region Site check
 
     /// <summary>
-    ///     Waits for the site's Turnstile check to pass in the browser. With <paramref name="force"/>, opens the
-    ///     check even though the current page isn't on it (the API asked for it); otherwise only waits when the
-    ///     browser landed on it.
+    ///     Gets a <c>waf_pass</c> for the HTTP client: from FlareSolverr when it's configured, otherwise (or when its
+    ///     pass doesn't work here) from a Turnstile token got in a visible browser. The pass is saved so later runs
+    ///     can skip the check while it lasts.
     /// </summary>
-    private async Task PassSiteCheckAsync(bool force, CancellationToken cancellationToken)
+    private async Task PassSiteCheckAsync(CancellationToken cancellationToken)
     {
-        if (force)
-        {
-            Driver.Manage().Cookies.DeleteCookieNamed(WafPassCookie);
-            CurrentUrl = _origin + WafChallengePath;
-        }
-        else if (!IsOnSiteCheck())
+        if (await TryPassSiteCheckWithFlareSolverrAsync(cancellationToken))
         {
             return;
         }
 
-        Logger.Information("Waiting for Comix's site check to pass");
-        var deadline = DateTime.UtcNow + SiteCheckTimeout;
-        while (!HasSitePass() && (force || IsOnSiteCheck()))
-        {
-            if (DateTime.UtcNow >= deadline)
-            {
-                throw new RipperException(WebDriver.IsHeadless
-                    ? "Couldn't pass Comix's site check; headless Firefox may fail Turnstile, try with the browser visible"
-                    : "Couldn't pass Comix's site check in time");
-            }
+        await PassSiteCheckWithBrowserAsync(cancellationToken);
+    }
 
-            await Task.Delay(500, cancellationToken);
+    /// <summary>
+    ///     Loads the site in FlareSolverr until its browser has passed the check and holds a new <c>waf_pass</c>,
+    ///     then uses that pass (and FlareSolverr's User-Agent, which it may be tied to) here. The check is Comix's own
+    ///     page rather than Cloudflare's, so FlareSolverr may return before the page has verified; asking again in
+    ///     the same session picks up a pass set since.
+    /// </summary>
+    /// <returns>False when FlareSolverr isn't configured or didn't get a pass that works from the HTTP client.</returns>
+    private async Task<bool> TryPassSiteCheckWithFlareSolverrAsync(CancellationToken cancellationToken)
+    {
+        if (!AvailableFeatureManager.AvailableFeatures.HasFeature(FeatureKeys.FlareSolverr,
+                () => Config.FlareSolverrUri != ""))
+        {
+            return false;
         }
 
-        if (IsOnSiteCheck())
+        var stale = GetSitePass()?.Value;
+        Logger.Information("Comix wants its site check passed; trying FlareSolverr");
+        try
         {
-            CurrentUrl = _origin + "/";
+            if (stale is not null)
+            {
+                // A fresh session, so the browser doesn't hand back the pass that just stopped working
+                await FlareSolverrManager.DeleteSession(suppressException: true, cancellationToken);
+            }
+
+            for (var attempt = 1; attempt <= FlareSolverrAttempts; attempt++)
+            {
+                var solution = await FlareSolverrManager.GetSiteSolution(_origin + "/",
+                    cancellationToken: cancellationToken);
+                var pass = solution.Cookies.FirstOrDefault(c => c.Name == WafPassCookie && c.Value != stale);
+                if (pass is null)
+                {
+                    Logger.Debug("No new Comix pass from FlareSolverr yet (attempt {Attempt}, at {Url})", attempt,
+                        solution.Url);
+                    await Task.Delay(FlareSolverrRetryDelay, cancellationToken);
+                    continue;
+                }
+
+                DateTimeOffset? expires = pass.Expiry > 0 ? DateTimeOffset.FromUnixTimeSeconds(pass.Expiry) : null;
+                _userAgent = solution.UserAgent;
+                SetSitePass(pass.Value, expires);
+                if (!await SitePassWorksAsync(cancellationToken))
+                {
+                    Logger.Warning("Comix doesn't accept FlareSolverr's pass from the HTTP client; using a browser");
+                    _userAgent = Config.UserAgent;
+                    return false;
+                }
+
+                await SaveSitePassAsync(pass.Value, expires, cancellationToken);
+                Logger.Information("Passed Comix's site check with FlareSolverr");
+                return true;
+            }
+
+            Logger.Warning("FlareSolverr didn't pass Comix's site check; using a browser");
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Logger.Warning(e, "FlareSolverr failed on Comix's site check; using a browser");
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether the homepage loads without being sent to the site check.</summary>
+    private async Task<bool> SitePassWorksAsync(CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(_origin + "/", HtmlAccept, xhr: false, cancellationToken);
+        return response.IsSuccessStatusCode && !IsSiteCheck(response);
+    }
+
+    /// <summary>
+    ///     Passes the site's Turnstile check the way keiyoushi's Comix extension does: gets a Turnstile token for the
+    ///     site's key in a browser, then posts it to <c>/@waf/verify</c> from this parser's HTTP client, so the
+    ///     <c>waf_pass</c> cookie is issued to the client that uses it.
+    /// </summary>
+    private async Task PassSiteCheckWithBrowserAsync(CancellationToken cancellationToken)
+    {
+        // Turnstile tokens aren't tied to a User-Agent, so the pass goes with the usual one
+        _userAgent = Config.UserAgent;
+        var challengeUrl = _origin + WafChallengePath;
+        string challenge;
+        using (var challengeResponse = await SendAsync(challengeUrl, HtmlAccept, xhr: false, cancellationToken))
+        {
+            challenge = await challengeResponse.Content.ReadAsStringAsync(cancellationToken);
+        }
+
+        var siteKey = TurnstileSiteKeyRegex().Match(challenge);
+        if (!siteKey.Success)
+        {
+            throw new RipperException("Couldn't find the Turnstile site key on Comix's site check page");
+        }
+
+        var token = await GetTurnstileTokenAsync(siteKey.Groups[1].Value, cancellationToken);
+        var request = new HttpRequestMessage(HttpMethod.Post, _origin + WafVerifyPath)
+        {
+            Content = JsonContent.Create(new Dictionary<string, string> { ["cf_turnstile_token"] = token })
+        };
+        request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
+        request.Headers.TryAddWithoutValidation("Accept", ApiAccept);
+        request.Headers.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
+        request.Headers.Referrer = new Uri(challengeUrl);
+        using var response = await HttpClient.SendAsync(request, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (!response.IsSuccessStatusCode || !IsVerified(body) || GetSitePass() is not { } pass)
+        {
+            Logger.Error("Comix didn't accept the Turnstile token: {Status} {Body}", (int)response.StatusCode,
+                body.Length > 300 ? body[..300] : body);
+            throw new RipperException("Comix didn't accept the Turnstile token");
+        }
+
+        DateTimeOffset? expires = pass.Expires == DateTime.MinValue ? null : new DateTimeOffset(pass.Expires);
+        await SaveSitePassAsync(pass.Value, expires, cancellationToken);
+        Logger.Information("Passed Comix's site check in the browser");
+    }
+
+    private static bool IsVerified(string body)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(body);
+            return json.RootElement.TryGetProperty("success", out var success) &&
+                   success.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 
-    private bool IsOnSiteCheck() =>
-        Uri.TryCreate(CurrentUrl, UriKind.Absolute, out var uri) && uri.AbsolutePath == WafChallengePath;
+    /// <summary>
+    ///     Gets a Turnstile token in a visible browser. Like keiyoushi's <c>getTurnstileToken</c>, it renders just the
+    ///     widget, on a page of the site's own origin (Turnstile only works for the site its key belongs to), with
+    ///     <c>interaction-only</c> appearance: it usually passes without showing anything, and only asks for a tick
+    ///     when Turnstile wants one. Headless browsers usually fail Turnstile, so a headless driver is never used.
+    /// </summary>
+    private async Task<string> GetTurnstileTokenAsync(string siteKey, CancellationToken cancellationToken)
+    {
+        Logger.Information("Comix wants its site check passed; opening a browser for it (tick the checkbox if one " +
+                           "appears)");
+        var ownsBrowser = WebDriver.IsHeadless;
+        WebDriver browser;
+        try
+        {
+            browser = ownsBrowser ? new WebDriver(headless: false) : WebDriver;
+        }
+        catch (Exception e)
+        {
+            throw new RipperException("Comix's site check needs a visible browser, and one couldn't be opened", e);
+        }
 
-    private bool HasSitePass() => Driver.Manage().Cookies.GetCookieNamed(WafPassCookie) is not null;
+        try
+        {
+            var driver = browser.Driver;
+            // A page of the site's origin for the widget. Most paths redirect to the site check, whose own scripts
+            // could navigate away mid-check; the favicon is a plain 404 page outside the check.
+            driver.Url = _origin + "/favicon.ico";
+            driver.ExecuteScript(TurnstilePageScript, string.Format(TurnstilePage, JsonSerializer.Serialize(siteKey)));
+            var deadline = DateTime.UtcNow + SiteCheckTimeout;
+            while (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(500, cancellationToken);
+                if (driver.ExecuteScript("return window.__nirTurnstile || null;") is not IDictionary<string, object?>
+                    result)
+                {
+                    continue;
+                }
+
+                if (result.TryGetValue("token", out var token) && token is string { Length: > 0 } value)
+                {
+                    return value;
+                }
+
+                throw new RipperException(
+                    $"Comix's site check failed in the browser (Turnstile error {(result.TryGetValue("error", out var error) ? error : "unknown")})");
+            }
+
+            throw new RipperException("Comix's site check wasn't passed in time");
+        }
+        finally
+        {
+            if (ownsBrowser)
+            {
+                browser.Dispose();
+            }
+        }
+    }
+
+    private const string TurnstilePageScript = "document.open(); document.write(arguments[0]); document.close();";
+
+    /// <summary>The widget page; <c>{0}</c> is the JSON site key.</summary>
+    private const string TurnstilePage = """
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>html, body {{ margin: 0; height: 100%; display: flex; justify-content: center; align-items: center; }}</style>
+        </head>
+        <body>
+            <div id="challenge"></div>
+            <script>
+                function onTurnstileLoad() {{
+                    const done = result => {{ window.__nirTurnstile = result; }};
+                    turnstile.render('#challenge', {{
+                        sitekey: {0},
+                        appearance: 'interaction-only',
+                        callback: token => done({{ token }}),
+                        'error-callback': e => done({{ error: String(e || 'unknown') }}),
+                        'expired-callback': () => done({{ error: 'expired' }}),
+                        'timeout-callback': () => done({{ error: 'timeout' }}),
+                    }});
+                }}
+            </script>
+            <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=onTurnstileLoad"
+                    onerror="window.__nirTurnstile = {{ error: 'script_load_failed' }}"></script>
+        </body>
+        </html>
+        """;
+
+    private Cookie? GetSitePass() => _cookies.GetCookies(new Uri(_origin))[WafPassCookie];
+
+    private void SetSitePass(string value, DateTimeOffset? expires) =>
+        _cookies.Add(new Uri(_origin), new Cookie(WafPassCookie, value, "/")
+        {
+            Expires = expires?.LocalDateTime ?? DateTime.MinValue
+        });
+
+    /// <summary>
+    ///     A <c>waf_pass</c> cookie kept between runs, by site origin, with the User-Agent it was earned with (null
+    ///     for the usual one).
+    /// </summary>
+    private sealed record SavedSitePass(string Value, DateTimeOffset? Expires, string? UserAgent = null);
+
+    private async Task LoadSitePassAsync(CancellationToken cancellationToken)
+    {
+        var saved = await ReadSavedSitePassesAsync(cancellationToken);
+        if (saved.TryGetValue(_origin, out var pass) && (pass.Expires is null || pass.Expires > DateTimeOffset.UtcNow))
+        {
+            SetSitePass(pass.Value, pass.Expires);
+            _userAgent = pass.UserAgent ?? Config.UserAgent;
+        }
+    }
+
+    private async Task SaveSitePassAsync(string value, DateTimeOffset? expires, CancellationToken cancellationToken)
+    {
+        await SitePassFileLock.WaitAsync(cancellationToken);
+        try
+        {
+            var saved = await ReadSavedSitePassesAsync(cancellationToken);
+            saved[_origin] = new SavedSitePass(value, expires,
+                _userAgent == Config.UserAgent ? null : _userAgent);
+            await AppData.WriteAllTextAsync(SitePassFile, JsonSerializer.Serialize(saved, JsonOptions),
+                cancellationToken);
+        }
+        finally
+        {
+            SitePassFileLock.Release();
+        }
+    }
+
+    private async Task<Dictionary<string, SavedSitePass>> ReadSavedSitePassesAsync(CancellationToken cancellationToken)
+    {
+        if (!AppData.Exists(SitePassFile))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, SavedSitePass>>(
+                await AppData.ReadAllTextAsync(SitePassFile, cancellationToken), JsonOptions) ?? [];
+        }
+        catch (JsonException e)
+        {
+            Logger.Warning(e, "Ignoring unreadable {File}", SitePassFile);
+            return [];
+        }
+    }
 
     #endregion
 
     #region Key
 
     /// <summary>
-    ///     Finds the site's key object (one with a string <c>kid</c> and a <c>material()</c> returning 1088 bytes) in
-    ///     the exports of the <c>apicore</c> module that the page's <c>main</c> bundle imports. Tries
-    ///     <c>import()</c> from the WebDriver script first; if the script sandbox doesn't allow it, imports from an
-    ///     injected module script and passes the result back through a DOM attribute. The module is already loaded
-    ///     by the page, so either way this gets the instance the site itself uses.
+    ///     Reads the key the way the site's own pages load it: the homepage's <c>main</c> bundle imports a
+    ///     <c>secure</c> module, which <see cref="ComixKeyReader"/> runs in Jint.
     /// </summary>
-    private const string KeyScript = """
-        const done = arguments[arguments.length - 1];
-        const findKey = (mod) => {
-            const values = o => { try { return Object.values(o); } catch (e) { return []; } };
-            const isKey = v => { try { return !!v && typeof v === 'object' && typeof v.kid === 'string' && typeof v.material === 'function'; } catch (e) { return false; } };
-            for (const value of values(mod)) {
-                for (const candidate of [value, ...(value && typeof value === 'object' ? values(value) : [])]) {
-                    if (!isKey(candidate)) continue;
-                    const material = candidate.material();
-                    if (material && material.length === 1088) return { kid: candidate.kid, material: Array.from(material) };
-                }
-            }
-            return null;
-        };
-        const viaModuleScript = (url) => new Promise(resolve => {
-            const attr = 'data-nir-comix-key';
-            const root = document.documentElement;
-            root.removeAttribute(attr);
-            const script = document.createElement('script');
-            script.type = 'module';
-            script.textContent = `import * as m from ${JSON.stringify(url)};`
-                + `document.documentElement.setAttribute('${attr}', JSON.stringify((${findKey})(m)));`;
-            document.head.appendChild(script);
-            const started = Date.now();
-            const poll = setInterval(() => {
-                const value = root.getAttribute(attr);
-                if (value === null && Date.now() - started < 15000) return;
-                clearInterval(poll);
-                root.removeAttribute(attr);
-                script.remove();
-                resolve(value ? JSON.parse(value) : null);
-            }, 100);
-        });
-        (async () => {
-            const main = document.querySelector("script[src*='/dist/main-']");
-            if (!main) return { error: 'no main script on ' + location.href };
-            const build = (main.src.match(/\/main-([a-z0-9]+)-/) || [])[1] || null;
-            const source = await (await fetch(main.src)).text();
-            const name = (source.match(/\.\/(apicore-[\w-]+\.js)/) || [])[1];
-            if (!name) return { error: 'no apicore import in ' + main.src };
-            const apicore = new URL(name, main.src).href;
-            let key;
-            try { key = findKey(await import(apicore)); }
-            catch (e) { key = await viaModuleScript(apicore); }
-            return key ? { kid: key.kid, material: key.material, build } : { error: 'no key object in ' + apicore };
-        })().then(done, e => done({ error: String(e) }));
-        """;
-
     private async Task<ComixSiteKey> GetKeyAsync(CancellationToken cancellationToken)
     {
         if (_key is not null)
@@ -420,27 +659,34 @@ public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlP
             return _key;
         }
 
-        if (IsOnSiteCheck() || !CurrentUrl.StartsWith(_origin, StringComparison.OrdinalIgnoreCase))
+        var home = new HtmlDocument();
+        home.LoadHtml(await FetchSiteTextAsync(_origin + "/", HtmlAccept, cancellationToken));
+        var mainSrc = home.DocumentNode.SelectSingleNode("//script[contains(@src, '/dist/main-')]")
+                          ?.GetAttributeValue("src", "") ??
+                      throw new RipperException("Couldn't find Comix's main script on its homepage");
+        var mainUrl = new Uri(new Uri(_origin + "/"), WebUtility.HtmlDecode(mainSrc));
+        var secure = SecureImportRegex().Match(
+            await FetchSiteTextAsync(mainUrl.AbsoluteUri, ScriptAccept, cancellationToken));
+        if (!secure.Success)
         {
-            CurrentUrl = _origin + "/";
-            await PassSiteCheckAsync(force: false, cancellationToken);
+            throw new RipperException($"Couldn't find the secure module import in {mainUrl}");
         }
 
-        var result = Driver.ExecuteAsyncScript(KeyScript) as IDictionary<string, object?> ??
-                     throw new RipperException("The Comix key script returned nothing");
-        if (Get(result, "error") is { } error)
+        var secureUrl = new Uri(mainUrl, secure.Groups[1].Value);
+        var source = await FetchSiteTextAsync(secureUrl.AbsoluteUri, ScriptAccept, cancellationToken);
+        try
         {
-            throw new RipperException($"Couldn't read Comix's API key: {error}");
+            _key = ComixKeyReader.Read(source, _origin, _userAgent) ??
+                   throw new RipperException($"Couldn't find Comix's API key in {secureUrl}");
+        }
+        catch (ParseErrorException e)
+        {
+            throw new RipperException($"Couldn't parse {secureUrl} to read Comix's API key", e);
         }
 
-        var kid = Get(result, "kid") ?? throw new RipperException("Comix's API key has no id");
-        var material = (result["material"] as ReadOnlyCollection<object> ??
-                        throw new RipperException("Comix's API key has no material"))
-                       .Select(b => (byte)Convert.ToInt64(b))
-                       .ToArray();
-        _key = ComixSiteKey.FromMaterial(kid, material);
-        _keyBuild = Get(result, "build");
-        Logger.Debug("Read Comix key {Kid} from build {Build}", kid, _keyBuild);
+        var build = BuildIdRegex().Match(mainUrl.Segments[^1]);
+        _keyBuild = build.Success ? build.Groups[1].Value : null;
+        Logger.Debug("Read Comix key {Kid} from build {Build}", _key.Id, _keyBuild);
         return _key;
     }
 
@@ -521,6 +767,15 @@ public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlP
             return new ComixUrl($"https://{match.Groups["host"].Value.ToLowerInvariant()}", mangaId, chapterId, label);
         }
     }
+
+    [GeneratedRegex(@"\./(secure-[\w-]+\.js)")]
+    private static partial Regex SecureImportRegex();
+
+    [GeneratedRegex("""sitekey:\s*["']([^"']+)["']""")]
+    private static partial Regex TurnstileSiteKeyRegex();
+
+    [GeneratedRegex("^main-([a-z0-9]+)-")]
+    private static partial Regex BuildIdRegex();
 
     [GeneratedRegex(@"^chapter:(\d+)/\d+$")]
     private static partial Regex ItemKeyRegex();

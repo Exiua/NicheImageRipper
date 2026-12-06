@@ -334,9 +334,9 @@ public class HtmlParserOrchestrator : IDisposable
             SiteName = TestSiteCheck(CurrentUrl);
 
             Logger.Debug("Testing: {SiteName}Parser", SiteName);
-            Logger.Debug("URL: {CurrentUrl}", CurrentUrl);
+            Logger.Debug("URL: {CurrentUrl}", givenUrl);
             var start = DateTime.Now;
-            var data = await EvaluateParser(SiteName, cancellationToken);
+            var data = await EvaluateParser(SiteName, givenUrl, cancellationToken);
             var end = DateTime.Now;
             if (data.Urls.Count == 0)
             {
@@ -369,12 +369,12 @@ public class HtmlParserOrchestrator : IDisposable
         }
     }
 
-    private Task<RipInfo> EvaluateParser(string siteName, CancellationToken cancellationToken = default)
+    private Task<RipInfo> EvaluateParser(string siteName, string givenUrl, CancellationToken cancellationToken = default)
     {
         // Parsers declare every name they answer to (ParserName plus AdditionalParserNames), so no aliasing here
         Logger.Debug("Resolving parser for site: {SiteName}", siteName);
         var parser = HtmlParserFactory.Create(siteName, WebDriver, RequestHeaders, FilenameScheme);
-        parser.GivenUrl = CurrentUrl;
+        parser.GivenUrl = givenUrl;
         parser.SiteName = siteName;
         parser.GalleryUpdateMode = Config.GetGalleryUpdateMode(GetParserName(parser));
         return parser.Parse(cancellationToken);

@@ -22,6 +22,7 @@
 
     <ItemGroup>
       <PackageReference Include="Google.Apis.Drive.v3" Version="1.78.0.4327" />
+      <PackageReference Include="Jint" Version="4.18.2" />
       <PackageReference Include="Magick.NET-Q16-AnyCPU" Version="15.1.0" />
       <PackageReference Include="Microsoft.Extensions.Primitives" Version="11.0.0" />
       <PackageReference Include="WTelegramClient" Version="4.3.14" />

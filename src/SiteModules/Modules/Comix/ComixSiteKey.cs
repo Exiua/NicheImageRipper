@@ -1,11 +1,12 @@
 using System.Buffers.Binary;
 using System.Buffers.Text;
+using System.IO.Compression;
 using System.Text;
 
 namespace NicheImageRipper.SiteModules.Modules.Comix;
 
 /// <summary>
-///     Comix's API key, read out of the site's <c>apicore</c> script. The 1088 bytes of key material are the
+///     Comix's API key, read out of the site's <c>secure</c> module. The 1088 bytes of key material are the
 ///     HMAC-SHA256 inner and outer states (already past the key block) used to sign request URLs, then a 1024-byte XOR
 ///     mask used to encrypt response bodies.
 /// </summary>
@@ -15,6 +16,7 @@ public sealed class ComixSiteKey
     private const int MaskSize = 1024;
     private const int SignatureLength = 12;
     private const string ApiPrefix = "/api/v1";
+    private const string SignedPrefix = "z|";
 
     public string Id { get; }
 
@@ -48,38 +50,39 @@ public sealed class ComixSiteKey
 
     /// <summary>
     ///     The value of the <c>_</c> query parameter for a request: the key id, then the first 12 bytes of the
-    ///     HMAC of the canonical path and query, base64url.
+    ///     HMAC of <c>z|</c> and the canonical path and query, base64url.
     /// </summary>
     /// <param name="path">The request path, e.g. <c>/api/v1/manga/abc</c>.</param>
     /// <param name="query">The query parameters, unencoded, in request order.</param>
     public string Sign(string path, IReadOnlyList<KeyValuePair<string, string>> query)
     {
-        var message = Encoding.UTF8.GetBytes(Canonicalize(path, query));
+        var message = Encoding.UTF8.GetBytes(SignedPrefix + Canonicalize(path, query));
         var inner = Sha256Compression.Hash(_inner, message, Sha256Compression.BlockSize);
         var digest = Sha256Compression.Hash(_outer, inner, Sha256Compression.BlockSize);
-        return $"{Id}.{Base64Url.EncodeToString(digest.AsSpan(0, SignatureLength))}";
+        return $"{Id}~{Base64Url.EncodeToString(digest.AsSpan(0, SignatureLength))}";
     }
 
     /// <summary>
-    ///     Decrypts an encrypted response body (the <c>e</c> field). The first two bytes give where in the mask to
-    ///     start; the rest is XORed with the mask from there, wrapping around.
+    ///     Decrypts an encrypted response body (<c>x-enc: 3</c>). The first two bytes give where in the mask to
+    ///     start; the rest is XORed with the mask from there, wrapping around, giving raw deflate data.
     /// </summary>
-    public string Decrypt(string encrypted)
+    public string Decrypt(byte[] data)
     {
-        var data = Convert.FromBase64String(encrypted);
         if (data.Length < 2)
         {
             throw new FormatException("Encrypted response is too short");
         }
 
         var rotation = ((data[0] << 8) | data[1]) % MaskSize;
-        var plain = new byte[data.Length - 2];
-        for (var i = 0; i < plain.Length; i++)
+        var deflated = new byte[data.Length - 2];
+        for (var i = 0; i < deflated.Length; i++)
         {
-            plain[i] = (byte)(data[i + 2] ^ _mask[(rotation + i) % MaskSize]);
+            deflated[i] = (byte)(data[i + 2] ^ _mask[(rotation + i) % MaskSize]);
         }
 
-        return Encoding.UTF8.GetString(plain);
+        using var inflater = new DeflateStream(new MemoryStream(deflated), CompressionMode.Decompress);
+        using var reader = new StreamReader(inflater, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     /// <summary>
