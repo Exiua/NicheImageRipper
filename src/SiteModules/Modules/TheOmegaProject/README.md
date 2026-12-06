@@ -1,9 +1,9 @@
 # TheOmegaProject
 
-**Parser:** `TheOmegaProjectParser` (`ParserName`: `theomegaproject`)
-**Sites:** https://www.theomegaproject.org/
-**Fetch method:** Browser (Selenium) page scrape
-**Supported pages:** Gallery pages
+- **Parser:** `TheOmegaProjectParser` (`ParserName`: `theomegaproject`)
+- **Sites:** https://www.theomegaproject.org/
+- **Fetch method:** Browser (Selenium) page scrape
+- **Supported pages:** Gallery pages
 
 ## Quirks
 

@@ -9,4 +9,12 @@ public class ConfirmationViewModel : ViewModelBase
 
     /// <summary>False for a plain "continue" prompt that only needs acknowledging.</summary>
     public bool ShowReject { get; set; } = true;
+
+    /// <summary>Shows a text box for the user to type into (read back from <see cref="Input"/>).</summary>
+    public bool ShowInput { get; set; }
+
+    /// <summary>Masks the text box, e.g. for a password.</summary>
+    public bool MaskInput { get; set; }
+
+    public string Input { get; set; } = "";
 }

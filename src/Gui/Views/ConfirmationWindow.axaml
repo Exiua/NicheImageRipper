@@ -23,9 +23,11 @@
             </ExperimentalAcrylicBorder.Material>
         </ExperimentalAcrylicBorder>
 
-        <Grid ColumnDefinitions="*" RowDefinitions="Auto, Auto" Margin="50" VerticalAlignment="Center">
+        <Grid ColumnDefinitions="*" RowDefinitions="Auto, Auto, Auto" Margin="50" VerticalAlignment="Center">
             <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Message}" TextWrapping="Wrap" Margin="0, 0, 0, 50" />
-            <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" Spacing="50" HorizontalAlignment="Center">
+            <TextBox Grid.Row="1" Grid.Column="0" Name="InputBox" Text="{Binding Input}" IsVisible="{Binding ShowInput}"
+                     PasswordChar="•" RevealPassword="{Binding !MaskInput}" Margin="0, 0, 0, 30" />
+            <StackPanel Grid.Row="2" Grid.Column="0" Orientation="Horizontal" Spacing="50" HorizontalAlignment="Center">
                 <Button Click="Accept" Content="{Binding AcceptText}" />
                 <Button Click="Reject" Content="{Binding RejectText}" IsVisible="{Binding ShowReject}" />
             </StackPanel>
