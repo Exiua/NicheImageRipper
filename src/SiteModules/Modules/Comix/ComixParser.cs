@@ -1,7 +1,7 @@
 using System.Collections.ObjectModel;
-using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using NicheImageRipper.Sdk.Configuration;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Enums;
 using NicheImageRipper.Sdk.Exceptions;
@@ -17,10 +17,20 @@ namespace NicheImageRipper.SiteModules.Modules.Comix;
 ///     to read the key, then signs and decrypts in C#. API calls go through the browser's <c>fetch</c>, so they carry
 ///     the <c>waf_pass</c> cookie, User-Agent and TLS fingerprint that passed the site's Turnstile check.
 /// </summary>
-public partial class ComixParser : HtmlParser, IHtmlParser
+public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlParser, IUpdatableHtmlParser
 {
     public static string ParserName => "comix";
     public static string[] SupportedUrls { get; } = ["https://comix.to/", "https://comix.ws/"];
+    public static Type CustomSettingsType => typeof(ComixSettings);
+
+    // Chapters are only added, so an update only fetches the pages of chapters not ripped yet. A full diff fetches
+    // every chapter's pages again, to put chapters uploaded out of order (e.g. a missing chapter 5) in their place.
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    public GalleryUpdateContext? UpdateContext { get; set; }
 
     private const string ApiPrefix = "/api/v1";
     private const string EncryptedBodyVersion = "2";
@@ -29,7 +39,6 @@ public partial class ComixParser : HtmlParser, IHtmlParser
     private const string WafChallengePath = "/@waf/challenge";
     private const string WafPassCookie = "waf_pass";
     private const int ChapterPageLimit = 100;
-    private const int OfficialGroupId = 10702;
     private static readonly TimeSpan SiteCheckTimeout = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan BadGatewayRetryDelay = TimeSpan.FromSeconds(5);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -40,6 +49,9 @@ public partial class ComixParser : HtmlParser, IHtmlParser
     private string? _rereadForBuild;
     private DateTime _nextApiCall = DateTime.MinValue;
 
+    /// <summary>Item keys of the links the last <see cref="Parse"/> returned, by URL.</summary>
+    private readonly Dictionary<string, string> _itemKeys = [];
+
     public ComixParser(WebDriver driver, Dictionary<string, string> requestHeaders,
                        FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, requestHeaders,
         IHtmlParser.GetFilenameScheme<ComixParser>(filenameScheme))
@@ -47,8 +59,10 @@ public partial class ComixParser : HtmlParser, IHtmlParser
     }
 
     /// <summary>
-    ///     Gets the page images of every chapter of a title (one per chapter number, see
-    ///     <see cref="SelectChapters"/>), or of the single chapter a chapter URL points at.
+    ///     Gets the page images of every chapter of a title (one upload per chapter, see
+    ///     <see cref="ComixChapterSelector"/>), or of the single chapter a chapter URL points at. On an update rip,
+    ///     chapters already ripped keep the upload they were ripped from, and with
+    ///     <see cref="GalleryUpdateStrategy.NewItemsOnly"/> only the other chapters' pages are fetched.
     /// </summary>
     /// <returns>A RipInfo object containing the image links and the directory name</returns>
     public override async Task<RipInfo> Parse(CancellationToken cancellationToken = default)
@@ -56,31 +70,72 @@ public partial class ComixParser : HtmlParser, IHtmlParser
         var target = ComixUrl.Parse(GivenUrl) ??
                      throw new RipperException($"Not a Comix title or chapter URL: {GivenUrl}");
         _origin = target.Origin;
+        _itemKeys.Clear();
         Driver.Manage().Timeouts().AsynchronousJavaScript = TimeSpan.FromSeconds(60);
         await PassSiteCheckAsync(force: false, cancellationToken);
 
         var manga = (await GetAsync<ComixResponse<ComixManga>>($"manga/{target.MangaId}", [], cancellationToken))
             .Result;
-        List<(int Id, string Label)> chapters = target.ChapterId is { } chapterId
-            ? [(chapterId, target.ChapterLabel!)]
-            : SelectChapters(await GetChaptersAsync(target.MangaId, cancellationToken))
-              .Select(c => (c.Id, GetChapterLabel(c)))
-              .ToList();
-        Logger.Debug("Ripping {Count} chapters of {Title}", chapters.Count, manga.Title);
+        var knownChapterIds = GetKnownChapterIds(UpdateContext);
+        List<ComixChapterPick> picks;
+        if (target.ChapterId is { } chapterId)
+        {
+            picks = [new ComixChapterPick(new ComixChapter { Id = chapterId }, target.ChapterLabel!)];
+        }
+        else
+        {
+            var groups = SiteSettings.Read<ComixSettings>(ParserName).For(target.MangaId);
+            if (groups is not null)
+            {
+                Logger.Debug("Allowed groups for {MangaId}: {Groups} (fallback: {Fallback})", target.MangaId,
+                    groups.Groups, groups.Fallback);
+            }
+
+            var selection = ComixChapterSelector.Select(await GetChaptersAsync(target.MangaId, cancellationToken),
+                groups, knownChapterIds);
+            if (selection.Skipped.Count > 0)
+            {
+                Logger.Information("Skipping {Count} chapters of {Title} that no allowed group uploaded: {Chapters}",
+                    selection.Skipped.Count, manga.Title, selection.Skipped);
+            }
+
+            picks = selection.Picks;
+        }
+
+        var newOnly = UpdateContext?.Strategy == GalleryUpdateStrategy.NewItemsOnly;
+        var toFetch = newOnly ? picks.Where(p => !knownChapterIds.Contains(p.Chapter.Id)).ToList() : picks;
+        Logger.Debug("Ripping {Count} of {Total} chapters of {Title}", toFetch.Count, picks.Count, manga.Title);
 
         var images = new List<StringFileLinkWrapper>();
-        foreach (var (id, label) in chapters)
+        foreach (var (chapter, label) in toFetch)
         {
-            var pages = (await GetAsync<ComixResponse<ComixChapterPagesResult>>($"chapters/{id}",
+            var pages = (await GetAsync<ComixResponse<ComixChapterPagesResult>>($"chapters/{chapter.Id}",
                 [new("v", "0"), new("w", "0")], cancellationToken)).Result.Pages;
-            Logger.Debug("Chapter {Label} ({Id}) has {Count} pages", label, id, pages.Items.Count);
-            images.AddRange(GetPageLinks(label, pages.Items.Select(p => p.Url), FilenameScheme)
-                                .Select(link => (StringFileLinkWrapper)link));
+            Logger.Debug("Chapter {Label} ({Id}) has {Count} pages", label, chapter.Id, pages.Items.Count);
+            var links = GetPageLinks(label, pages.Items.Select(p => p.Url), FilenameScheme);
+            for (var i = 0; i < links.Count; i++)
+            {
+                _itemKeys[links[i].Url] = GetItemKey(chapter.Id, i);
+                images.Add(links[i]);
+            }
         }
 
         var dirName = string.IsNullOrWhiteSpace(manga.Title) ? target.MangaId : manga.Title;
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);
     }
+
+    /// <summary>Pages are keyed by chapter id and page index, as image URLs can move between CDN hosts.</summary>
+    public string GetItemKey(FileLink link) => _itemKeys.GetValueOrDefault(link.Url, link.Url);
+
+    public static string GetItemKey(int chapterId, int pageIndex) => $"chapter:{chapterId}/{pageIndex}";
+
+    /// <summary>Ids of the chapters with pages among the items already ripped.</summary>
+    public static HashSet<int> GetKnownChapterIds(GalleryUpdateContext? context) =>
+        context?.KnownItemKeys
+               .Select(key => ItemKeyRegex().Match(key))
+               .Where(match => match.Success)
+               .Select(match => int.Parse(match.Groups[1].Value))
+               .ToHashSet() ?? [];
 
     private async Task<List<ComixChapter>> GetChaptersAsync(string mangaId, CancellationToken cancellationToken)
     {
@@ -101,29 +156,6 @@ public partial class ComixParser : HtmlParser, IHtmlParser
                 return chapters;
             }
         }
-    }
-
-    /// <summary>
-    ///     One upload per chapter number, oldest chapter first. Like the Mihon extension's deduplication: an upload
-    ///     Comix marks official wins, then one from the official group, then the most voted, then the newest.
-    /// </summary>
-    public static List<ComixChapter> SelectChapters(IEnumerable<ComixChapter> chapters)
-    {
-        return chapters.GroupBy(c => c.Number)
-                       .Select(g => g.OrderByDescending(c => c.IsOfficial)
-                                     .ThenByDescending(c => c.Group?.Id == OfficialGroupId)
-                                     .ThenByDescending(c => c.Votes)
-                                     .ThenByDescending(c => c.Id)
-                                     .First())
-                       .OrderBy(c => c.Number)
-                       .ToList();
-    }
-
-    /// <summary>The chapter part of page filenames: <c>12.5</c>, or <c>3-12.5</c> with a volume.</summary>
-    public static string GetChapterLabel(ComixChapter chapter)
-    {
-        var number = chapter.Number.ToString(CultureInfo.InvariantCulture);
-        return chapter.Volume > 0 ? $"{chapter.Volume}-{number}" : number;
     }
 
     /// <summary>Page links named <c>{chapter}-{page}{ext}</c>, so chapters sort together in one folder.</summary>
@@ -489,6 +521,9 @@ public partial class ComixParser : HtmlParser, IHtmlParser
             return new ComixUrl($"https://{match.Groups["host"].Value.ToLowerInvariant()}", mangaId, chapterId, label);
         }
     }
+
+    [GeneratedRegex(@"^chapter:(\d+)/\d+$")]
+    private static partial Regex ItemKeyRegex();
 
     [GeneratedRegex(@"^(?:https?://)?(?:www\.)?(?<host>comix\.(?:to|ws))/title/(?<slug>[^/?#]+)(?:/(?<chapter>\d+)-chapter-(?<label>[^/?#]+))?",
         RegexOptions.IgnoreCase)]

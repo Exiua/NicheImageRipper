@@ -8,4 +8,5 @@ public sealed class ComixChapter
     public int Votes { get; init; }
     public bool IsOfficial { get; init; }
     public ComixUploader? Group { get; init; }
+    public ComixUploader? Creator { get; init; }
 }

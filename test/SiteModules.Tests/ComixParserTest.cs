@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
+using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Enums;
 using NicheImageRipper.SiteModules.Modules.Comix;
 using NicheImageRipper.SiteModules.Modules.Comix.Models;
@@ -91,7 +92,7 @@ public class ComixParserTest
     }
 
     [Fact]
-    public void OneChapterPerNumberPreferringOfficialThenVotesThenNewest()
+    public void OfficialUploadsWinThenVotesThenNewest()
     {
         ComixChapter[] chapters =
         [
@@ -105,18 +106,141 @@ public class ComixParserTest
             new() { Id = 8, Number = 3, Votes = 2 }
         ];
 
-        Assert.Equal([4, 5, 2, 8], ComixParser.SelectChapters(chapters).Select(c => c.Id));
+        Assert.Equal([4, 5, 2, 8], PickIds(ComixChapterSelector.Select(chapters, null, Known())));
     }
 
     [Fact]
-    public void PageFilenamesCarryVolumeChapterAndPage()
+    public void ChaptersStayWithOneGroupWhereItCan()
     {
-        var label = ComixParser.GetChapterLabel(new ComixChapter { Number = 12.5, Volume = 3 });
-        var links = ComixParser.GetPageLinks(label,
+        ComixChapter[] chapters =
+        [
+            Upload(1, 1, group: 1),
+            Upload(2, 1, group: 2, votes: 9), // group 1 covers more chapters
+            Upload(3, 2, group: 1),
+            Upload(4, 2, group: 2, votes: 10), // same group as chapter 1
+            Upload(5, 3, group: 2),
+            Upload(6, 4, group: 1, votes: 50),
+            Upload(7, 4, group: 2), // chapter 3 was only uploaded by group 2
+            Upload(8, 5, group: 1),
+            Upload(9, 6, group: 1),
+        ];
+
+        Assert.Equal([1, 3, 5, 7, 8, 9], PickIds(ComixChapterSelector.Select(chapters, null, Known())));
+    }
+
+    [Theory]
+    [InlineData(ComixGroupFallback.AnyGroup, new[] { 1, 3, 4 }, new string[0])]
+    [InlineData(ComixGroupFallback.Skip, new[] { 1, 4 }, new[] { "2" })]
+    public void OnlyAllowedGroupsUnlessNoneUploadedTheChapter(ComixGroupFallback fallback, int[] expected,
+                                                              string[] skipped)
+    {
+        var groups = new ComixSeriesGroups { Series = "abc12", Groups = ["group a", " 2 "], Fallback = fallback };
+        ComixChapter[] chapters =
+        [
+            Upload(1, 1, group: 1, name: "Group A"),
+            Upload(2, 1, group: 3, votes: 50),
+            Upload(3, 2, group: 3),
+            Upload(4, 3, group: 2),
+            Upload(5, 3, group: 3, votes: 50),
+        ];
+
+        var selection = ComixChapterSelector.Select(chapters, groups, Known());
+
+        Assert.Equal(expected, PickIds(selection));
+        Assert.Equal(skipped, selection.Skipped);
+    }
+
+    [Fact]
+    public void ChaptersAlreadyRippedKeepTheirUpload()
+    {
+        var groups = new ComixSeriesGroups { Series = "abc12", Groups = ["2"] };
+        ComixChapter[] chapters = [Upload(10, 1, group: 1), Upload(11, 1, group: 2, votes: 99)];
+
+        Assert.Equal([10], PickIds(ComixChapterSelector.Select(chapters, groups, Known(10))));
+    }
+
+    [Fact]
+    public void NumbersRestartingEachVolumeAreSeparateChapters()
+    {
+        ComixChapter[] chapters =
+        [
+            Upload(1, 1, group: 1, volume: 1),
+            Upload(2, 1, group: 1, volume: 2),
+            Upload(3, 1, group: 2), // no volume: takes the first volume group 2 has no upload in
+            Upload(4, 1, group: 3, volume: 2),
+        ];
+
+        var picks = ComixChapterSelector.Select(chapters, null, Known()).Picks;
+
+        Assert.Equal(["1-1", "2-1"], picks.Select(p => p.Label));
+        Assert.Equal([1, 2], picks.Select(p => p.Chapter.Id));
+    }
+
+    [Fact]
+    public void ExtrasSharingANumberAreSeparateChapters()
+    {
+        ComixChapter[] chapters = [Upload(1, 0, group: 1), Upload(2, 0, group: 1), Upload(3, 0, group: 2)];
+
+        var picks = ComixChapterSelector.Select(chapters, null, Known()).Picks;
+
+        Assert.Equal(["0", "0_2"], picks.Select(p => p.Label));
+        Assert.Equal([1, 2], picks.Select(p => p.Chapter.Id));
+    }
+
+    [Fact]
+    public void SameNumberFromDifferentGroupsIsOneChapterWhateverTheVolume()
+    {
+        ComixChapter[] chapters = [Upload(1, 20, group: 1, volume: 3), Upload(2, 20, group: 2, votes: 5)];
+
+        var picks = ComixChapterSelector.Select(chapters, null, Known()).Picks;
+
+        Assert.Equal("20", Assert.Single(picks).Label);
+    }
+
+    [Theory]
+    [InlineData("abc12", true)]
+    [InlineData("ABC12-some-name", true)]
+    [InlineData("https://comix.to/title/abc12-some-name/99-chapter-1", true)]
+    [InlineData("xyz99", false)]
+    [InlineData("", false)]
+    public void SeriesEntriesMatchByIdOrUrl(string series, bool expected)
+    {
+        Assert.Equal(expected, new ComixSeriesGroups { Series = series }.Matches("abc12"));
+    }
+
+    [Fact]
+    public void AllowedGroupsMatchIdsAndNamesOrTheUploaderWithoutAGroup()
+    {
+        var groups = new ComixSeriesGroups { Groups = ["307", "Violet Scans", "someone"] };
+
+        Assert.True(groups.Allows(Upload(1, 1, group: 307)));
+        Assert.True(groups.Allows(Upload(1, 1, group: 5, name: "violet scans")));
+        Assert.True(groups.Allows(new ComixChapter { Creator = new ComixUploader { Id = 8, Name = "Someone" } }));
+        Assert.False(groups.Allows(Upload(1, 1, group: 5)));
+        Assert.True(new ComixSeriesGroups().Allows(Upload(1, 1, group: 5)));
+    }
+
+    [Fact]
+    public void KnownChaptersComeFromPageItemKeys()
+    {
+        var context = new GalleryUpdateContext(GalleryUpdateStrategy.NewItemsOnly, null,
+            new HashSet<string>
+            {
+                ComixParser.GetItemKey(5, 0), ComixParser.GetItemKey(5, 1), ComixParser.GetItemKey(9, 0),
+                "https://cdn.example/a/001.webp"
+            });
+
+        Assert.Equal("chapter:5/0", ComixParser.GetItemKey(5, 0));
+        Assert.Equal([5, 9], ComixParser.GetKnownChapterIds(context).Order());
+        Assert.Empty(ComixParser.GetKnownChapterIds(null));
+    }
+
+    [Fact]
+    public void PageFilenamesCarryTheChapterLabelAndPage()
+    {
+        var links = ComixParser.GetPageLinks("3-12.5",
             ["https://cdn.example/a/001.webp?x=1", "https://cdn.example/a/002.jpg"], FilenameScheme.Original);
 
-        Assert.Equal("3-12.5", label);
-        Assert.Equal("12", ComixParser.GetChapterLabel(new ComixChapter { Number = 12 }));
         Assert.Equal(["3-12.5-1.webp", "3-12.5-2.jpg"], links.Select(l => l.Filename));
     }
 
@@ -130,6 +254,19 @@ public class ComixParserTest
     {
         Assert.Equal(expected, ComixParser.IsNewerBuild(theirs, ours));
     }
+
+    private static ComixChapter Upload(int id, double number, int group, int votes = 0, int volume = 0,
+                                       string? name = null) =>
+        new()
+        {
+            Id = id, Number = number, Volume = volume, Votes = votes,
+            Group = new ComixUploader { Id = group, Name = name ?? $"Group {group}" }
+        };
+
+    private static HashSet<int> Known(params int[] ids) => [..ids];
+
+    private static List<int> PickIds(ComixChapterSelection selection) =>
+        selection.Picks.Select(p => p.Chapter.Id).ToList();
 
     /// <summary>Key material the way the site ships it: HMAC inner and outer states for the key, then the mask.</summary>
     private static byte[] MakeMaterial(byte[] hmacKey, byte[] mask)
