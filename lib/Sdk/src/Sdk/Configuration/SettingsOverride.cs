@@ -24,4 +24,11 @@ public class SettingsOverride
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MaxBackoffSeconds { get; set; }
+
+    /// <summary>
+    ///     Smallest downloaded file accepted for this site, in bytes; null uses the site module's floor (1 KB unless it
+    ///     declares one), 0 turns the floor off. Small files must still be a recognized media type.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? MinimumFileSize { get; set; }
 }

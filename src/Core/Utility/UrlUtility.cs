@@ -55,6 +55,18 @@ public static partial class UrlUtility
     }
 
     /// <summary>
+    ///     Whether downloads for this URL's site must omit the referer header entirely
+    ///     (see <see cref="NicheImageRipper.Sdk.SiteParsing.INoDownloadRefererHtmlParser"/>).
+    /// </summary>
+    public static bool OmitsDownloadReferer(string givenUrl)
+    {
+        var host = new Uri(givenUrl).Host;
+        return HtmlParserFactory.NoDownloadRefererHosts.Any(suffix =>
+            host.Equals(suffix, StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith("." + suffix, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     ///     Check the site and return the domain and delay between requests. Also sets the referer header
     /// </summary>
     /// <param name = "givenUrl">Url to check</param>

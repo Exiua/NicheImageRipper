@@ -135,6 +135,10 @@ public class FileRipper : IDisposable
     private string SavePath { get; }
     private HttpClient Session { get; }
     private string SiteName { get; set; }
+
+    /// <summary>The rip's parser is an <see cref="INoDownloadRefererHtmlParser"/>: links without their own referer send none.</summary>
+    private bool OmitDownloadReferer { get; set; }
+
     private float SleepTime { get; set; }
 
     /// <summary>
@@ -265,6 +269,7 @@ public class FileRipper : IDisposable
         _failures.Clear();
         GivenUrl = UrlUtility.NormalizeUrl(url);
         (SiteName, SleepTime) = Core.Utility.UrlUtility.SiteCheck(GivenUrl, RequestHeaders);
+        OmitDownloadReferer = Core.Utility.UrlUtility.OmitsDownloadReferer(GivenUrl);
         Logger.Debug("Site Name: {SiteName}", SiteName);
 
         LastRipFinished = false;
@@ -1288,6 +1293,11 @@ public class FileRipper : IDisposable
         {
             RequestHeaders[RequestHeaderKeys.Referer] = link.Referer;
         }
+        else if (OmitDownloadReferer)
+        {
+            // Removed rather than blanked: an empty value is still sent as "referer: "
+            RequestHeaders.Remove(RequestHeaderKeys.Referer);
+        }
         else if (link.Referer is null)
         {
             RequestHeaders[RequestHeaderKeys.Referer] = "";
@@ -1304,6 +1314,11 @@ public class FileRipper : IDisposable
             RecordFailure(FailureStage.Download, strategy.GetType().Name, ripUrl, FailedUrlLog.Classify(e), e.Message);
             throw;
         }
+        finally
+        {
+            // Restored even when the download throws, since later reads (partial saves, link refreshes) index the key
+            RequestHeaders[RequestHeaderKeys.Referer] = oldReferer;
+        }
 
         RecordDownloadResult(strategy, ripUrl, result);
         if (result.Outcome == DownloadOutcome.Failed)
@@ -1319,7 +1334,6 @@ public class FileRipper : IDisposable
             }
         }
 
-        RequestHeaders[RequestHeaderKeys.Referer] = oldReferer;
         await Sleep(50, cancellationToken);
 
         return result;

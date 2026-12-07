@@ -219,8 +219,9 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
     }
 
     /// <summary>
-    ///     Fails files too small to be real media (error pages, placeholder images). The floor is per site via
-    ///     <see cref="IMinimumFileSizeRule"/>; files under the default floor must also be a recognized media type, so a
+    ///     Fails files too small to be real media (error pages, placeholder images). The floor is per site: the user's
+    ///     <see cref="Configuration.SettingsOverride.MinimumFileSize"/>, else the module's
+    ///     <see cref="IMinimumFileSizeRule"/>, else the default. Files under the default floor must also be a recognized media type, so a
     ///     site that lowers its floor still rejects tiny error pages.
     /// </summary>
     /// <returns>The failure, or null if the file is acceptable.</returns>
@@ -228,7 +229,8 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
     {
         // Measured on disk rather than from the last response, which only covers the tail of a resumed download
         var size = new FileInfo(savePath).Length;
-        var minimumSize = context.MinimumFileSizeRules.FirstOrDefault(r => r.AppliesTo(link, context))?.MinimumFileSize
+        var minimumSize = Configuration.Config.Instance.GetSiteConfig(context.SiteName)?.Overrides?.MinimumFileSize
+                          ?? context.MinimumFileSizeRules.FirstOrDefault(r => r.AppliesTo(link, context))?.MinimumFileSize
                           ?? DefaultMinimumFileSize;
         if (size < minimumSize)
         {

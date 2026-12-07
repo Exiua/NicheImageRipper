@@ -306,6 +306,13 @@ public class SiteConfigEntryViewModel : ViewModelBase
 
     public bool IsCustomMaxBackoff => OverrideMaxBackoff.Mode == MaxBackoffMode.Custom;
 
+    /// <summary>Bytes for <see cref="SettingsOverride.MinimumFileSize"/>; blank uses the site's default.</summary>
+    public string OverrideMinimumFileSize
+    {
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
     /// <summary>The parser's default followed by every strategy it supports.</summary>
     public IReadOnlyList<GalleryUpdateStrategyOption> GalleryUpdateStrategyOptions { get; }
 
@@ -337,6 +344,7 @@ public class SiteConfigEntryViewModel : ViewModelBase
         OverrideGalleryUpdateMode = GalleryUpdateModeOption.For(config.Overrides?.GalleryUpdateMode);
         OverrideMaxBackoff = MaxBackoffOption.For(config.Overrides?.MaxBackoffSeconds);
         OverrideMaxBackoffSeconds = config.Overrides?.MaxBackoffSeconds is > 0 and var seconds ? seconds.ToString() : "";
+        OverrideMinimumFileSize = config.Overrides?.MinimumFileSize?.ToString() ?? "";
         CanChooseUpdateStrategy = updateSupport is { Supported.Count: > 1 } || config.Overrides?.GalleryUpdateStrategy is not null;
         GalleryUpdateStrategyOptions = GalleryUpdateStrategyOption.For(updateSupport, config.Overrides?.GalleryUpdateStrategy);
         OverrideGalleryUpdateStrategy = GalleryUpdateStrategyOptions.First(o =>
@@ -503,12 +511,25 @@ public class SiteConfigEntryViewModel : ViewModelBase
                     break;
             }
 
+            long? minimumFileSize = null;
+            if (!string.IsNullOrWhiteSpace(OverrideMinimumFileSize))
+            {
+                if (!long.TryParse(OverrideMinimumFileSize, out var bytes) || bytes < 0)
+                {
+                    error = "Minimum file size must be a whole number of bytes, at least 0 (leave blank for the default)";
+                    return false;
+                }
+
+                minimumFileSize = bytes;
+            }
+
             config.Overrides = new SettingsOverride
             {
                 FilenameScheme = OverrideFilenameScheme,
                 GalleryUpdateMode = OverrideGalleryUpdateMode.Mode,
                 GalleryUpdateStrategy = OverrideGalleryUpdateStrategy.Strategy,
                 MaxBackoffSeconds = maxBackoffSeconds,
+                MinimumFileSize = minimumFileSize,
             };
         }
 

@@ -23,7 +23,7 @@ namespace NicheImageRipper.SiteModules.Modules.Comix;
 ///     the key (see <see cref="ComixKeyReader"/>) and talks to the site over HTTP. The browser is only used when the
 ///     site asks for its Turnstile check, which needs a visible one (see <see cref="PassSiteCheckAsync"/>).
 /// </summary>
-public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlParser, IUpdatableHtmlParser
+public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlParser, IUpdatableHtmlParser, INoDownloadRefererHtmlParser
 {
     public static string ParserName => "comix";
     public static string[] SupportedUrls { get; } = ["https://comix.to/", "https://comix.ws/"];

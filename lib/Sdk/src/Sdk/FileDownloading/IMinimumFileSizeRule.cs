@@ -4,7 +4,8 @@ namespace NicheImageRipper.Sdk.FileDownloading;
 
 /// <summary>
 ///     Overrides <see cref="GenericHttpDownloadStrategy.DefaultMinimumFileSize"/> for links it applies to, e.g. a site
-///     that serves legitimately tiny images. Files under the floor fail as error pages or placeholder images.
+///     that serves legitimately tiny images. Files under the floor fail as error pages or placeholder images. The user's
+///     <see cref="Configuration.SettingsOverride.MinimumFileSize"/> takes precedence.
 /// </summary>
 public interface IMinimumFileSizeRule
 {
