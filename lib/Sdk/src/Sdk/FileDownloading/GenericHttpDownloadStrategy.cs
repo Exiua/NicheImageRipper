@@ -12,7 +12,9 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
 {
     private const int RetryCount = 4;
     private const int MillisecondsInSecond = 1000;
-    private const int MinimumFileSize = 1024; // 1KB
+
+    /// <summary>Minimum downloaded file size, unless an <see cref="IMinimumFileSizeRule"/> overrides it.</summary>
+    public const long DefaultMinimumFileSize = 1024; // 1KB
 
     /// <inheritdoc />
     public IEnumerable<LinkInfo> HandlesLinkInfo => [LinkInfo.None];
@@ -181,6 +183,12 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
                     throw new ArgumentOutOfRangeException($"Enum value not handled: {writeStatus}");
             }
 
+            var sizeFailure = CheckDownloadedFile(ResolveSavePath(imagePath), link, context);
+            if (sizeFailure is { } failure)
+            {
+                return failure;
+            }
+
             // NOTE: matches original — only restored on the success path, not on any earlier `return` above.
             if (restoreMap is not null)
             {
@@ -210,15 +218,47 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
         }
     }
 
-    private async Task<DownloadStatus> WriteToFile(HttpResponseMessage response, string path, long resumeFrom,
-                                                    DownloadContext context, CancellationToken cancellationToken)
+    /// <summary>
+    ///     Fails files too small to be real media (error pages, placeholder images). The floor is per site via
+    ///     <see cref="IMinimumFileSizeRule"/>; files under the default floor must also be a recognized media type, so a
+    ///     site that lowers its floor still rejects tiny error pages.
+    /// </summary>
+    /// <returns>The failure, or null if the file is acceptable.</returns>
+    private static DownloadResult? CheckDownloadedFile(string savePath, FileLink link, DownloadContext context)
+    {
+        // Measured on disk rather than from the last response, which only covers the tail of a resumed download
+        var size = new FileInfo(savePath).Length;
+        var minimumSize = context.MinimumFileSizeRules.FirstOrDefault(r => r.AppliesTo(link, context))?.MinimumFileSize
+                          ?? DefaultMinimumFileSize;
+        if (size < minimumSize)
+        {
+            context.Logger.Warning("Downloaded file is very small: {SavePath} ({Size} bytes)", savePath, size);
+            return DownloadResult.Failed($"File too small ({size} bytes)");
+        }
+
+        if (size < DefaultMinimumFileSize && FileUtility.GetCorrectExtension(savePath) is ".bin" or ".html")
+        {
+            context.Logger.Warning("Downloaded file is small and not a recognized media type: {SavePath} ({Size} bytes)",
+                savePath, size);
+            return DownloadResult.Failed($"Small file ({size} bytes) is not a recognized media type");
+        }
+
+        return null;
+    }
+
+    private static string ResolveSavePath(string path)
     {
         var expandedFilePath = path.StartsWith('~')
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), path[1..])
             : path;
+        return Path.GetFullPath(expandedFilePath);
+    }
 
+    private async Task<DownloadStatus> WriteToFile(HttpResponseMessage response, string path, long resumeFrom,
+                                                    DownloadContext context, CancellationToken cancellationToken)
+    {
         var idleTimeout = TimeSpan.FromSeconds(30);
-        var savePath = Path.GetFullPath(expandedFilePath);
+        var savePath = ResolveSavePath(path);
         try
         {
             return await BufferedWrite(response, savePath, idleTimeout, resumeFrom, context, cancellationToken);
@@ -282,15 +322,6 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
             }
 
             context.Logger.Error("An IO error occured: {SavePath} - Reason: {Reason}", savePath, e.Message);
-            return DownloadStatus.Failed;
-        }
-
-        // Generic floor for every site — see EHentaiMinimumSizeValidator for the e-hentai-specific
-        // post-success re-check, which catches "successfully downloaded, but it's an HTML error page" cases
-        // too large to trip this coarse threshold.
-        if (totalSize < MinimumFileSize)
-        {
-            context.Logger.Warning("Downloaded file is very small: {SavePath} ({Size} bytes)", savePath, totalSize);
             return DownloadStatus.Failed;
         }
 

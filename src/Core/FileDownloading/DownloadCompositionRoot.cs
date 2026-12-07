@@ -42,6 +42,9 @@ internal static class DownloadCompositionRoot
     public static IReadOnlyList<IPostDownloadValidator> BuildPostDownloadValidators() =>
         ReflectionDiscovery.DiscoverImplementations<IPostDownloadValidator>();
 
+    public static IReadOnlyList<IMinimumFileSizeRule> BuildMinimumFileSizeRules() =>
+        ReflectionDiscovery.DiscoverImplementations<IMinimumFileSizeRule>();
+
     public static IReadOnlyList<IExternalToolDownloadStrategy> BuildExternalToolStrategies() =>
         ReflectionDiscovery.DiscoverImplementations<IExternalToolDownloadStrategy>();
 

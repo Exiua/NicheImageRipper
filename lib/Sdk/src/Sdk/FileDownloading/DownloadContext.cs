@@ -17,4 +17,7 @@ public sealed class DownloadContext
     /// <summary>Site-specific handling for exceptions that never produce an HTTP response to inspect.</summary>
     public IReadOnlyList<IDownloadExceptionHandler> ExceptionHandlers { get; init; } = [];
     public required IReadOnlyList<IPostDownloadValidator> PostDownloadValidators { get; init; }
+
+    /// <summary>Site-specific overrides of the minimum downloaded file size.</summary>
+    public IReadOnlyList<IMinimumFileSizeRule> MinimumFileSizeRules { get; init; } = [];
 }

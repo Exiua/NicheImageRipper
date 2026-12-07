@@ -12,4 +12,3 @@
 - Paginates the gallery thumbnails (`div#gdt`) with 1s between pages, then visits each image page for `img#img`, sleeping 1s between images.
 - `TimeSensitiveHtmlParser`: image URLs expire. Only the first 250 images (`MaxEntriesPerBatch`) are resolved per batch; the rest are placeholder invalid links filled in later via `UpdateLink`. The page-link list is stored so it isn't re-scraped. No partial saves.
 - `EHentaiExpiredLinkErrorHandler`: a 403 during download waits 10s and throws `UrlExpiredException` to trigger link refresh.
-- `EHentaiMinimumSizeValidator`: downloaded files under 1 KB are treated as expired links.

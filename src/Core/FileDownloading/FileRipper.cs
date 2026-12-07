@@ -152,7 +152,7 @@ public class FileRipper : IDisposable
     /// </summary>
     public bool Paused { get; set; }
 
-    // One source per in-flight item (keyed by its index into FolderInfo.Urls), cancelled by SkipCurrentFile
+    // One source per in-flight item (keyed by its index into FolderInfo.Urls), canceled by SkipCurrentFile
     private readonly ConcurrentDictionary<int, CancellationTokenSource> _fileSkipSources = new();
 
     // URL that FolderInfo was parsed from, so a failed rip's saved position is only skipped against its own links
@@ -160,7 +160,7 @@ public class FileRipper : IDisposable
 
     /// <summary>
     ///     Whether the most recent <see cref="Rip"/> ran to completion; false while it runs and after it errors or is
-    ///     cancelled.
+    ///     canceled.
     /// </summary>
     public bool LastRipFinished { get; private set; } = true;
 
@@ -175,6 +175,7 @@ public class FileRipper : IDisposable
     private IReadOnlyList<IDownloadErrorHandler> ErrorHandlers { get; }
     private IReadOnlyList<IDownloadExceptionHandler> ExceptionHandlers { get; }
     private IReadOnlyList<IPostDownloadValidator> PostDownloadValidators { get; }
+    private IReadOnlyList<IMinimumFileSizeRule> MinimumFileSizeRules { get; }
     private IReadOnlyList<IExternalToolDownloadStrategy> ExternalToolStrategies { get; }
     private IReadOnlyList<IWebDriverPreferenceProvider> WebDriverPreferenceProviders { get; }
     private DownloadContext DownloadContext { get; set; } = null!;
@@ -238,6 +239,7 @@ public class FileRipper : IDisposable
         ErrorHandlers = DownloadCompositionRoot.BuildErrorHandlers();
         ExceptionHandlers = DownloadCompositionRoot.BuildExceptionHandlers();
         PostDownloadValidators = DownloadCompositionRoot.BuildPostDownloadValidators();
+        MinimumFileSizeRules = DownloadCompositionRoot.BuildMinimumFileSizeRules();
         ExternalToolStrategies = DownloadCompositionRoot.BuildExternalToolStrategies();
         WebDriverPreferenceProviders = DownloadCompositionRoot.BuildWebDriverPreferenceProviders();
     }
@@ -339,6 +341,7 @@ public class FileRipper : IDisposable
         ErrorHandlers = ErrorHandlers,
         ExceptionHandlers = ExceptionHandlers,
         PostDownloadValidators = PostDownloadValidators,
+        MinimumFileSizeRules = MinimumFileSizeRules,
     };
 
     /// <summary>Adds to <see cref="Failures"/>, replacing any earlier failure of the same URL.</summary>
@@ -1277,7 +1280,7 @@ public class FileRipper : IDisposable
     {
         var numFiles = FolderInfo.NumUrls;
         var ripUrl = link.Url;
-        var displayUrl = link.LinkInfo == LinkInfo.Base64 ? Sdk.Utility.UrlUtility.TruncateLongUrl(ripUrl) : ripUrl;
+        var displayUrl = link.LinkInfo == LinkInfo.Base64 ? UrlUtility.TruncateLongUrl(ripUrl) : ripUrl;
         Logger.Information("{Url:l}    ({CurrentProgress}/{TotalProgress})", displayUrl, currentFileNum + 1, numFiles);
 
         var oldReferer = RequestHeaders[RequestHeaderKeys.Referer];
