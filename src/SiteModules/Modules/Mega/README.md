@@ -11,6 +11,7 @@
 - Derives from `ParameterizedHtmlParser`. When called as a subparser, a dead link (not found/expired/blocked) returns an empty result instead of failing the parent rip.
 - Dir name: folder name, or file name without extension for file links.
 - Folders are expanded to one link per file, keeping subfolder paths as filenames (`sub/file.jpg`).
+- Updatable (`IUpdatableHtmlParser`): defaults to `FullDiff` (also supports `NewItemsOnly`). Files in a folder are keyed by their MEGA handle, so moved/renamed files aren't downloaded again; re-uploaded files get a new handle and are treated as new.
 - Optional login from the `mega` site config is used for the shared download client (account transfer quota); otherwise anonymous.
 - Helpers:
   - `MegaLink`: parses current and legacy link formats.

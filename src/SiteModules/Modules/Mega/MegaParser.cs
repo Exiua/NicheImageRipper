@@ -6,11 +6,31 @@ using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.Mega;
 
-public class MegaParser : ParameterizedHtmlParser, IHtmlParser
+public class MegaParser : ParameterizedHtmlParser, IHtmlParser, IUpdatableHtmlParser
 {
     public static string ParserName => "mega";
     public static string[] SupportedUrls { get; } = ["https://mega.nz/"];
     protected override bool RequiresNavigation => false;
+
+    // Listing a folder always returns every file, so there's nothing to save by stopping early. A full diff also
+    // follows files that were moved or renamed in the folder and keeps files removed from it.
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.FullDiff;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.FullDiff, GalleryUpdateStrategy.NewItemsOnly];
+
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    /// <summary>
+    ///     Files in a folder are keyed by their handle, which stays the same when the file is moved or renamed.
+    ///     Replacing a file's content in MEGA creates a new node with a new handle, so no version is needed.
+    /// </summary>
+    public string GetItemKey(FileLink link)
+    {
+        return MegaLink.TryParse(link.Url, out var megaLink) && megaLink.Kind == MegaLinkKind.FolderFile
+            ? megaLink.ChildHandle!
+            : link.Url;
+    }
 
     public MegaParser(WebDriver driver, Dictionary<string, string> requestHeaders,
                       FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, requestHeaders,
