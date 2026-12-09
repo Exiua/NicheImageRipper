@@ -9,17 +9,19 @@ using NicheImageRipper.Sdk.Features;
 using NicheImageRipper.Sdk.SiteParsing;
 using NicheImageRipper.Sdk.Utility;
 using OpenQA.Selenium;
-
 using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 using ErrorResponse = CSWebDriverClient.Models.Responses.ErrorResponse;
 
 namespace NicheImageRipper.SiteModules.Modules.Rule34Video;
+
 public class Rule34VideoParser : HtmlParser, IHtmlParser
 {
     public static string ParserName => "rule34video";
     public static string[] SupportedUrls => ["https://rule34video.com/"];
 
-    public Rule34VideoParser(WebDriver driver,  Dictionary<string, string> requestHeaders, FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver,  requestHeaders, IHtmlParser.GetFilenameScheme<Rule34VideoParser>(filenameScheme))
+    public Rule34VideoParser(WebDriver driver, Dictionary<string, string> requestHeaders,
+                             FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, requestHeaders,
+        IHtmlParser.GetFilenameScheme<Rule34VideoParser>(filenameScheme))
     {
     }
 
@@ -121,7 +123,10 @@ public class Rule34VideoParser : HtmlParser, IHtmlParser
         while (true)
         {
             Logger.Information("Parsing page {Page}", page++);
-            var videos = soup.SelectSingleNodeOrThrow(videoXpath).SelectNodesOrThrow("./div").Select(div => div.SelectSingleNode("./a[@class='th js-open-popup']")?.GetHref().DecodeUrl()).Where(s => s is not null);
+            var videos = soup.SelectSingleNodeOrThrow(videoXpath).SelectNodesOrThrow("./div")
+                             .Select(div =>
+                                  div.SelectSingleNode("./a[@class='th js-open-popup']")?.GetHref().DecodeUrl())
+                             .Where(s => s is not null);
             videoPosts.AddRange(videos!);
             Logger.Debug("Checking if there is a blockOverlay");
             var uiBlock = Driver.TryFindElement(By.XPath("//div[@class='blockUI blockOverlay']"));
@@ -158,7 +163,7 @@ public class Rule34VideoParser : HtmlParser, IHtmlParser
         var files = new List<StringFileLinkWrapper>();
         foreach (var post in videoPosts)
         {
-            var(downloadLink, title) = await GetVideoDownloadUrl(post: post);
+            var (downloadLink, title) = await GetVideoDownloadUrl(post: post);
             var fileLink = FileLink.WithFilename(downloadLink, $"{title}.mp4", FilenameScheme);
             files.Add(fileLink);
         }
@@ -166,7 +171,8 @@ public class Rule34VideoParser : HtmlParser, IHtmlParser
         return files;
     }
 
-    private async Task<(string, string)> GetVideoDownloadUrl(HtmlNode? soup = null, string? post = null, CancellationToken cancellationToken = default)
+    private async Task<(string, string)> GetVideoDownloadUrl(HtmlNode? soup = null, string? post = null,
+                                                             CancellationToken cancellationToken = default)
     {
         if (soup is null)
         {
