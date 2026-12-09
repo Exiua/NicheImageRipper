@@ -1,16 +1,11 @@
-using CSWebDriverClient;
-using CSWebDriverClient.Models.Responses;
 using HtmlAgilityPack;
 using NicheImageRipper.Sdk.Common.ExtensionMethods;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Enums;
 using NicheImageRipper.Sdk.Exceptions;
-using NicheImageRipper.Sdk.Features;
 using NicheImageRipper.Sdk.SiteParsing;
 using NicheImageRipper.Sdk.Utility;
-using OpenQA.Selenium;
 using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
-using ErrorResponse = CSWebDriverClient.Models.Responses.ErrorResponse;
 
 namespace NicheImageRipper.SiteModules.Modules.Rule34Video;
 
@@ -18,6 +13,12 @@ public class Rule34VideoParser : HtmlParser, IHtmlParser
 {
     public static string ParserName => "rule34video";
     public static string[] SupportedUrls => ["https://rule34video.com/"];
+
+    // Skips the age verification popup
+    private static readonly List<Dictionary<string, string>> RequestCookies =
+    [
+        new() { ["name"] = "kt_rt_popAccess", ["value"] = "1" }
+    ];
 
     public Rule34VideoParser(WebDriver driver, Dictionary<string, string> requestHeaders,
                              FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, requestHeaders,
@@ -31,56 +32,18 @@ public class Rule34VideoParser : HtmlParser, IHtmlParser
     /// <returns>A RipInfo object containing the image links and the directory name</returns>
     public override async Task<RipInfo> Parse(CancellationToken cancellationToken = default)
     {
-        var available =
-            AvailableFeatureManager.AvailableFeatures.HasFeature(FeatureKeys.CSWebDriver,
-                () => Config.CSWebDriverUri != "");
-        if (!available)
-        {
-            Logger.Error("CSWebDriver URI is not configured. Cannot parse rule34video.com without CSWebDriver.");
-            throw new FeatureNotAvailableException(FeatureKeys.CSWebDriver);
-        }
-
-        var client = new Client(Config.CSWebDriverUri);
-        await Sleep(500, cancellationToken);
-        Logger.Debug("Searching for continue button");
-        var continueButton = Driver.TryFindElement(By.XPath("//input[@name='continue']"));
-        if (continueButton is not null)
-        {
-            Logger.Debug("Clicking continue button");
-            try
-            {
-                continueButton.Click();
-            }
-            catch (ElementNotInteractableException)
-            {
-                // Usually occurs when cookies from the previous session are still present
-                Logger.Debug("Popup probably not active");
-            }
-        }
-        else
-        {
-            Logger.Debug("Continue button not found");
-        }
-
-        var requestCookies = new Dictionary<string, string>
-        {
-            ["kt_rt_popAccess"] = "1"
-        };
-        var response = await client.GetPage(CurrentUrl, cookies: requestCookies, cancellationToken: cancellationToken);
-        if (response is ErrorResponse errorResponse)
-        {
-            Logger.Error("Error retrieving page: {Error}", errorResponse.Error);
-            throw new RipperException("Error retrieving page: " + errorResponse.Error);
-        }
-
-        var pageResponse = (PageResponse)response;
-        var soup = await Soupify(pageResponse.Content, urlString: false, cancellationToken: cancellationToken);
+        var soup = await SolveParse(cookies: RequestCookies, cancellationToken: cancellationToken);
         string dirName;
         List<StringFileLinkWrapper> files;
-        if (CurrentUrl.Contains("/models/"))
+        if (CurrentUrl.Contains("/model/"))
         {
             dirName = soup.SelectSingleNodeOrThrow("//div[@class='title']").InnerText;
-            files = await GetVideoForModel(client, soup);
+            files = await GetVideoForModel(soup, cancellationToken);
+        }
+        else if (CurrentUrl.Contains("/members/"))
+        {
+            dirName = soup.SelectSingleNodeOrThrow("//h1[@id='rdp-name']").InnerText;
+            files = await GetVideoForMember(soup, cancellationToken);
         }
         else if (CurrentUrl.Contains("/video/"))
         {
@@ -92,7 +55,7 @@ public class Rule34VideoParser : HtmlParser, IHtmlParser
         else if (CurrentUrl.Contains("/search/"))
         {
             dirName = soup.SelectSingleNodeOrThrow("//h1[@class='title']").ChildNodes[0].InnerText;
-            files = await GetVideoForSearch(client, soup);
+            files = await GetVideoForSearch(soup, cancellationToken);
         }
         else
         {
@@ -106,64 +69,97 @@ public class Rule34VideoParser : HtmlParser, IHtmlParser
         return await RipInfo.FromUrlListAsync(files, dirName, FilenameScheme);
     }
 
-    private Task<List<StringFileLinkWrapper>> GetVideoForSearch(Client client, HtmlNode soup)
+    private Task<List<StringFileLinkWrapper>> GetVideoForSearch(HtmlNode soup, CancellationToken cancellationToken)
     {
-        return GetVideoForPage(client, soup, "//div[@id='custom_list_videos_videos_list_search_items']");
+        return GetVideoForPage(soup, "//div[@id='custom_list_videos_videos_list_search_items']", cancellationToken);
     }
 
-    private Task<List<StringFileLinkWrapper>> GetVideoForModel(Client client, HtmlNode soup)
+    private Task<List<StringFileLinkWrapper>> GetVideoForModel(HtmlNode soup, CancellationToken cancellationToken)
     {
-        return GetVideoForPage(client, soup, "//div[@id='custom_list_videos_common_videos_items']");
+        return GetVideoForPage(soup, "//div[@id='custom_list_videos_common_videos_items']", cancellationToken);
+    }
+    
+    private Task<List<StringFileLinkWrapper>> GetVideoForMember(HtmlNode soup, CancellationToken cancellationToken)
+    {
+        return GetVideoForPage(soup, "//div[@id='list_videos_uploaded_videos_items']", cancellationToken);
     }
 
-    private async Task<List<StringFileLinkWrapper>> GetVideoForPage(Client client, HtmlNode soup, string videoXpath)
+    private async Task<List<StringFileLinkWrapper>> GetVideoForPage(HtmlNode soup, string videoXpath,
+                                                                    CancellationToken cancellationToken)
     {
+        var baseUrl = CurrentUrl;
         var videoPosts = new List<string>();
         var page = 1;
         while (true)
         {
             Logger.Information("Parsing page {Page}", page++);
-            var videos = soup.SelectSingleNodeOrThrow(videoXpath).SelectNodesOrThrow("./div")
+            var videos = soup.SelectSingleNodeOrThrow(videoXpath)
+                             .SelectNodesOrThrow("./div")
                              .Select(div =>
-                                  div.SelectSingleNode("./a[@class='th js-open-popup']")?.GetHref().DecodeUrl())
+                                  div.SelectSingleNode("./a[@class='ma-thumb js-open-popup']")?.GetHref().DecodeUrl())
                              .Where(s => s is not null);
             videoPosts.AddRange(videos!);
-            Logger.Debug("Checking if there is a blockOverlay");
-            var uiBlock = Driver.TryFindElement(By.XPath("//div[@class='blockUI blockOverlay']"));
-            while (uiBlock is not null)
-            {
-                Logger.Debug("Waiting for blockOverlay to disappear");
-                await Sleep(500);
-                uiBlock = Driver.TryFindElement(By.XPath("//div[@class='blockUI blockOverlay']"));
-            }
 
             Logger.Debug("Searching for next button");
-            var nextButtonResponse = await client.PressButtonOnPage("//div[@class='item pager next']/a");
-            if (nextButtonResponse is ErrorResponse nextButtonError)
-            {
-                Logger.Error("Error fetching next page: {Error}", nextButtonError.Error);
-                break;
-            }
-
-            var nextPageResponse = (PageResponse)nextButtonResponse;
-            if (nextPageResponse.Content == "")
+            var nextButton = soup.SelectSingleNode("//div[@class='item pager next']/a");
+            var nextUrl = nextButton is null ? null : GetNextPageUrl(baseUrl, nextButton);
+            if (nextUrl is null)
             {
                 Logger.Debug("No more pages found");
                 break;
             }
 
-            soup = await Soupify(nextPageResponse.Content, urlString: false);
+            CurrentUrl = nextUrl;
+            soup = await SolveParse(cookies: RequestCookies, cancellationToken: cancellationToken);
         }
 
-        return await ParseVideoPosts(videoPosts);
+        return await ParseVideoPosts(videoPosts, cancellationToken);
     }
 
-    private async Task<List<StringFileLinkWrapper>> ParseVideoPosts(List<string> videoPosts)
+    /// <summary>
+    ///     Builds the URL of the next page from the pager's next button. The pager is loaded via ajax, so the
+    ///     block id and parameters are converted into a KVS async block request.
+    /// </summary>
+    private static string? GetNextPageUrl(string baseUrl, HtmlNode nextButton)
+    {
+        var blockId = nextButton.GetAttributeValue("data-block-id", "");
+        var parameters = nextButton.GetAttributeValue("data-parameters", "");
+        if (blockId == "" || parameters == "")
+        {
+            var href = nextButton.GetAttributeValue("href", "");
+            return href == "" || href.StartsWith('#') ? null : new Uri(new Uri(baseUrl), href).ToString();
+        }
+
+        // Parameters are formatted as "key1:value1;key2+key3:value2"
+        var query = new List<string>
+        {
+            "mode=async",
+            "function=get_block",
+            $"block_id={Uri.EscapeDataString(blockId)}"
+        };
+        foreach (var parameter in parameters.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var separator = parameter.IndexOf(':');
+            if (separator == -1)
+            {
+                continue;
+            }
+
+            var value = Uri.EscapeDataString(parameter[(separator + 1)..]);
+            query.AddRange(parameter[..separator].Split('+').Select(key => $"{Uri.EscapeDataString(key)}={value}"));
+        }
+
+        var urlWithoutQuery = baseUrl.Split('?')[0].Split('#')[0];
+        return $"{urlWithoutQuery}?{query.Join("&")}";
+    }
+
+    private async Task<List<StringFileLinkWrapper>> ParseVideoPosts(List<string> videoPosts,
+                                                                    CancellationToken cancellationToken)
     {
         var files = new List<StringFileLinkWrapper>();
         foreach (var post in videoPosts)
         {
-            var (downloadLink, title) = await GetVideoDownloadUrl(post: post);
+            var (downloadLink, title) = await GetVideoDownloadUrl(post: post, cancellationToken: cancellationToken);
             var fileLink = FileLink.WithFilename(downloadLink, $"{title}.mp4", FilenameScheme);
             files.Add(fileLink);
         }
@@ -184,17 +180,17 @@ public class Rule34VideoParser : HtmlParser, IHtmlParser
 
             Logger.Debug("Parsing post: {Post}", post);
             CurrentUrl = post;
-            soup = await SolveParse(cancellationToken: cancellationToken);
+            soup = await SolveParse(cookies: RequestCookies, cancellationToken: cancellationToken);
         }
 
         var title = soup.SelectSingleNodeOrThrow("//h1[@class='title_video']").InnerText;
-        Logger.Debug("Searching for video info");
+        /*Logger.Debug("Searching for video info");
         var videoInfo = soup.SelectSingleNodeOrThrow("//div[@id='tab_video_info']");
         Logger.Debug("Searching for downloads");
         var downloads = videoInfo.SelectNodesOrThrow("./div")[^1];
-        Logger.Debug("Grabbing download link");
+        Logger.Debug("Grabbing download link");*/
         // First link is the highest quality
-        var downloadLink = downloads.SelectSingleNodeOrThrow(".//a").GetHref().DecodeUrl();
+        var downloadLink = soup.SelectSingleNodeOrThrow("//div[@class='fs-sheet__body vp-sheet__body']/a").GetHref().DecodeUrl();
         return (downloadLink, title);
     }
 }
