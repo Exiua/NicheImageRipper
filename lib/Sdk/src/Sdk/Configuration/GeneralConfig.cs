@@ -140,6 +140,28 @@ public class GeneralConfig
         TimeSpan.FromSeconds(Math.Max(0,
             (parserName is null ? null : GetSiteConfig(parserName)?.Overrides?.MaxBackoffSeconds) ?? MaxBackoffSeconds));
 
+    /// <summary>
+    ///     <paramref name="globalActions"/> with any of the site's post-download overrides
+    ///     (<see cref="SettingsOverride.RemoveDuplicates"/>, <see cref="SettingsOverride.RunPostProcessScript"/>)
+    ///     applied. A new instance is returned; <paramref name="globalActions"/> is left unchanged.
+    /// </summary>
+    public PostDownloadAction GetPostDownloadAction(string parserName, PostDownloadAction globalActions)
+    {
+        var overrides = GetSiteConfig(parserName)?.Overrides;
+        return new PostDownloadAction
+        {
+            FileLevel = new PostDownloadActionFileLevel
+            {
+                RemoveDuplicates = overrides?.RemoveDuplicates ?? globalActions.FileLevel.RemoveDuplicates,
+            },
+            DirectoryLevel = new PostDownloadActionDirectoryLevel
+            {
+                RunPostProcessScript = overrides?.RunPostProcessScript ??
+                                       globalActions.DirectoryLevel.RunPostProcessScript,
+            },
+        };
+    }
+
     /// <summary>The site's <see cref="SettingsOverride.GalleryUpdateStrategy"/>; null when it uses the parser's default.</summary>
     public GalleryUpdateStrategy? GetGalleryUpdateStrategy(string parserName) =>
         GetSiteConfig(parserName)?.Overrides?.GalleryUpdateStrategy;

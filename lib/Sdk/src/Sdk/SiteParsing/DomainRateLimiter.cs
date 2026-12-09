@@ -63,12 +63,16 @@ public static class DomainRateLimiter
     ///     row, and doubles its interval. Both are capped by the max backoff setting
     ///     (<see cref="GeneralConfig.GetMaxBackoff"/>). Does nothing if no rule matches or the site's backoff is off.
     /// </summary>
-    public static void ReportThrottled(Uri uri, TimeSpan? retryAfter = null)
+    /// <returns>Whether a rule matched, i.e. whether the domain's budget handles the backoff.</returns>
+    public static bool ReportThrottled(Uri uri, TimeSpan? retryAfter = null)
     {
-        if (FindLimiter(uri) is var (domain, limiter))
+        if (FindLimiter(uri) is not var (domain, limiter))
         {
-            limiter.Throttled(domain, retryAfter);
+            return false;
         }
+
+        limiter.Throttled(domain, retryAfter);
+        return true;
     }
 
     /// <summary>Records a successful response for <paramref name="uri"/>'s domain, so a backed-off interval recovers.</summary>

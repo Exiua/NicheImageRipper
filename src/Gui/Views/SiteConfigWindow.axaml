@@ -156,7 +156,7 @@
                          MinHeight="60" MaxHeight="150" />
 
                 <CheckBox IsChecked="{Binding HasOverrides}">Override Settings</CheckBox>
-                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" IsEnabled="{Binding HasOverrides}"
+                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" IsEnabled="{Binding HasOverrides}"
                       Margin="25,0,0,0">
                     <TextBlock Grid.Row="0" Grid.Column="0" Text="Filename scheme:" VerticalAlignment="Center" Margin="0,0,10,5" />
                     <ComboBox Grid.Row="0" Grid.Column="1" Margin="0,0,0,5"
@@ -191,6 +191,18 @@
                                  ToolTip.Tip="Downloads smaller than this fail as error pages or placeholder images. Blank uses the site's default (1024 unless the site sets one), 0 turns it off. Files under 1 KB must still be a recognized media type" />
                         <TextBlock Text="bytes" VerticalAlignment="Center" />
                     </StackPanel>
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Remove duplicates:" VerticalAlignment="Center"
+                               Margin="0,5,10,0" />
+                    <ComboBox Grid.Row="5" Grid.Column="1" Margin="0,5,0,0"
+                              ItemsSource="{Binding ToggleOverrideOptions}"
+                              SelectedItem="{Binding OverrideRemoveDuplicates}"
+                              ToolTip.Tip="Delete downloaded files whose content duplicates another file in the same rip" />
+                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Run post-process script:" VerticalAlignment="Center"
+                               Margin="0,5,10,0" />
+                    <ComboBox Grid.Row="6" Grid.Column="1" Margin="0,5,0,0"
+                              ItemsSource="{Binding ToggleOverrideOptions}"
+                              SelectedItem="{Binding OverrideRunPostProcessScript}"
+                              ToolTip.Tip="Run this site's post-process script after a rip completes" />
                 </Grid>
 
                 <TextBlock Text="Post-Process Script:" />
@@ -199,7 +211,7 @@
                     <Button Grid.Column="1" Margin="5,0,0,0" Click="BrowsePostProcessScript">Browse</Button>
                 </Grid>
                 <TextBlock Foreground="Gray" FontSize="12" TextWrapping="Wrap"
-                           Text="Only runs when 'Run Post-Process Script' is enabled in Settings." />
+                           Text="Only runs when 'Run Post-Process Script' is enabled in Settings, or overridden on above." />
 
                 <Grid ColumnDefinitions="*,Auto" Margin="0,5,0,0">
                     <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="{Binding CustomHeader}" />

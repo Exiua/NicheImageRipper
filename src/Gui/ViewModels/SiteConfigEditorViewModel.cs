@@ -313,6 +313,20 @@ public class SiteConfigEntryViewModel : ViewModelBase
         set => this.RaiseAndSetIfChanged(ref field, value);
     }
 
+    public IReadOnlyList<ToggleOverrideOption> ToggleOverrideOptions => ToggleOverrideOption.All;
+
+    public ToggleOverrideOption OverrideRemoveDuplicates
+    {
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value ?? field ?? ToggleOverrideOption.All[0]);
+    }
+
+    public ToggleOverrideOption OverrideRunPostProcessScript
+    {
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value ?? field ?? ToggleOverrideOption.All[0]);
+    }
+
     /// <summary>The parser's default followed by every strategy it supports.</summary>
     public IReadOnlyList<GalleryUpdateStrategyOption> GalleryUpdateStrategyOptions { get; }
 
@@ -345,6 +359,8 @@ public class SiteConfigEntryViewModel : ViewModelBase
         OverrideMaxBackoff = MaxBackoffOption.For(config.Overrides?.MaxBackoffSeconds);
         OverrideMaxBackoffSeconds = config.Overrides?.MaxBackoffSeconds is > 0 and var seconds ? seconds.ToString() : "";
         OverrideMinimumFileSize = config.Overrides?.MinimumFileSize?.ToString() ?? "";
+        OverrideRemoveDuplicates = ToggleOverrideOption.For(config.Overrides?.RemoveDuplicates);
+        OverrideRunPostProcessScript = ToggleOverrideOption.For(config.Overrides?.RunPostProcessScript);
         CanChooseUpdateStrategy = updateSupport is { Supported.Count: > 1 } || config.Overrides?.GalleryUpdateStrategy is not null;
         GalleryUpdateStrategyOptions = GalleryUpdateStrategyOption.For(updateSupport, config.Overrides?.GalleryUpdateStrategy);
         OverrideGalleryUpdateStrategy = GalleryUpdateStrategyOptions.First(o =>
@@ -530,6 +546,8 @@ public class SiteConfigEntryViewModel : ViewModelBase
                 GalleryUpdateStrategy = OverrideGalleryUpdateStrategy.Strategy,
                 MaxBackoffSeconds = maxBackoffSeconds,
                 MinimumFileSize = minimumFileSize,
+                RemoveDuplicates = OverrideRemoveDuplicates.Value,
+                RunPostProcessScript = OverrideRunPostProcessScript.Value,
             };
         }
 
@@ -554,6 +572,21 @@ public sealed record GalleryUpdateModeOption(GalleryUpdateMode? Mode)
     public static GalleryUpdateModeOption For(GalleryUpdateMode? mode) => All.FirstOrDefault(o => o.Mode == mode) ?? All[0];
 
     public override string ToString() => Mode?.ToString() ?? "Use global setting";
+}
+
+/// <summary>A per-site on/off choice; a null <see cref="Value"/> inherits the global setting.</summary>
+public sealed record ToggleOverrideOption(bool? Value, string Label)
+{
+    public static IReadOnlyList<ToggleOverrideOption> All { get; } =
+    [
+        new(null, "Use global setting"),
+        new(true, "On"),
+        new(false, "Off"),
+    ];
+
+    public static ToggleOverrideOption For(bool? value) => All.FirstOrDefault(o => o.Value == value) ?? All[0];
+
+    public override string ToString() => Label;
 }
 
 public enum MaxBackoffMode

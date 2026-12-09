@@ -31,4 +31,18 @@ public class SettingsOverride
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? MinimumFileSize { get; set; }
+
+    /// <summary>
+    ///     Overrides <see cref="PostDownloadActionFileLevel.RemoveDuplicates"/> for this site; null uses the global
+    ///     setting.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RemoveDuplicates { get; set; }
+
+    /// <summary>
+    ///     Overrides <see cref="PostDownloadActionDirectoryLevel.RunPostProcessScript"/> for this site; null uses the
+    ///     global setting.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RunPostProcessScript { get; set; }
 }

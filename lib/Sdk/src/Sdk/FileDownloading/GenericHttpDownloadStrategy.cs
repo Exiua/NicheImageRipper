@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using NicheImageRipper.Sdk.Common.ExtensionMethods;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Exceptions;
+using NicheImageRipper.Sdk.SiteParsing;
 using NicheImageRipper.Sdk.Utility;
 
 namespace NicheImageRipper.Sdk.FileDownloading;
@@ -12,6 +13,9 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
 {
     private const int RetryCount = 4;
     private const int MillisecondsInSecond = 1000;
+
+    /// <summary>Pause after a forced disconnect from a domain without an <see cref="IRateLimitRule"/> to back off.</summary>
+    private static readonly TimeSpan DefaultForcedDisconnectBackoff = TimeSpan.FromSeconds(5);
 
     /// <summary>Minimum downloaded file size, unless an <see cref="IMinimumFileSizeRule"/> overrides it.</summary>
     public const long DefaultMinimumFileSize = 1024; // 1KB
@@ -136,6 +140,10 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
                 response = await context.Session.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
                     cancellationToken);
             }
+            catch (HttpRequestException e) when (IsForcedDisconnect(e))
+            {
+                return await ForcedDisconnect(new Uri(url), context, cancellationToken);
+            }
             catch (HttpRequestException e) when (e.InnerException is InvalidOperationException or SocketException)
             {
                 context.Logger.Error("Unable to establish a connection to {Url}", url);
@@ -179,6 +187,10 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
                     return DownloadResult.Failed("Connection reset");
                 case DownloadStatus.Failed:
                     return DownloadResult.Failed("Write failed");
+                case DownloadStatus.ForcedDisconnect:
+                    // Attribute it to the last hop, like RateLimitingHandler does for 429s
+                    return await ForcedDisconnect(response.RequestMessage?.RequestUri ?? new Uri(url), context,
+                        cancellationToken);
                 default:
                     throw new ArgumentOutOfRangeException($"Enum value not handled: {writeStatus}");
             }
@@ -200,6 +212,46 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
                 ? await validator.ValidateAsync(imagePath, link, context, cancellationToken)
                 : DownloadResult.Success();
         }
+    }
+
+    /// <summary>
+    ///     Whether the server reset or aborted the connection ("An existing connection was forcibly closed by the remote
+    ///     host"). The socket error may be wrapped in IOException and/or HttpRequestException.
+    /// </summary>
+    internal static bool IsForcedDisconnect(Exception e)
+    {
+        for (var current = e; current is not null; current = current.InnerException)
+        {
+            if (current is SocketException { SocketErrorCode: SocketError.ConnectionReset or SocketError.ConnectionAborted })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Treats a forced disconnect like a 429 without Retry-After: some sites drop connections instead of answering
+    ///     429 when they're hit too hard, so the domain is backed off and the download retried after the pause.
+    ///     Domains without a rate limit rule wait out <see cref="DefaultForcedDisconnectBackoff"/> here instead,
+    ///     capped by the site's max backoff.
+    /// </summary>
+    private static async Task<DownloadResult> ForcedDisconnect(Uri uri, DownloadContext context,
+                                                               CancellationToken cancellationToken)
+    {
+        context.Logger.Warning("{Host} forcibly closed the connection; backing off and retrying", uri.Host);
+        if (!DomainRateLimiter.ReportThrottled(uri))
+        {
+            var maxBackoff = Configuration.Config.Instance.GetMaxBackoff(context.SiteName);
+            var pause = maxBackoff < DefaultForcedDisconnectBackoff ? maxBackoff : DefaultForcedDisconnectBackoff;
+            if (pause > TimeSpan.Zero)
+            {
+                await Task.Delay(pause, cancellationToken);
+            }
+        }
+
+        return new DownloadResult(DownloadOutcome.Retry, "Connection forcibly closed by the server");
     }
 
     private static void RestoreHeaders(Dictionary<string, string> requestHeaders,
@@ -305,6 +357,11 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
         }
         catch (IOException e)
         {
+            if (IsForcedDisconnect(e))
+            {
+                return DownloadStatus.ForcedDisconnect;
+            }
+
             if (e.Message.StartsWith("The response ended prematurely"))
             {
                 context.Logger.Warning("Download response ended prematurely.");

@@ -1127,14 +1127,14 @@ public class FileRipper : IDisposable
     }
 
     /// <summary>
-    /// Applies <see cref="PostDownloadAction"/>s to a successfully-downloaded file, skipping directory downloads and
+    /// Applies <see cref="PostDownloadAction"/>s (with the site's overrides) to a successfully-downloaded file, skipping directory downloads and
     /// any <see cref="LinkInfo"/> whose strategy opts out via <see cref="IFileDownloadStrategy.SupportsPostProcessing"/>.
     /// </summary>
     private async Task PostProcessFileLevel(FileLink link, string imagePath, IndexedHashes filesHashes,
                                    DownloadStats downloadStats, int index,
                                    CancellationToken cancellationToken = default)
     {
-        var fileLevelActions = PostDownloadAction.FileLevel;
+        var fileLevelActions = Config.GetPostDownloadAction(SiteName, PostDownloadAction).FileLevel;
         if (fileLevelActions.RemoveDuplicates)
         {
             // Directory downloads (e.g. a Mega folder link that couldn't be expanded into its files) aren't checked.
@@ -1159,7 +1159,7 @@ public class FileRipper : IDisposable
     
     private async Task PostProcessDirectoryLevel(string directoryPath, CancellationToken cancellationToken = default)
     {
-        var directoryLevelActions = PostDownloadAction.DirectoryLevel;
+        var directoryLevelActions = Config.GetPostDownloadAction(SiteName, PostDownloadAction).DirectoryLevel;
         if (directoryLevelActions.RunPostProcessScript)
         {
             var siteConfig = Config.GetSiteConfig(SiteName);
