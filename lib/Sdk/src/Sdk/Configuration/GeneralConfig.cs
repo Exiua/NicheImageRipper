@@ -20,7 +20,17 @@ public class GeneralConfig
     public SubParserOverrideMode SubParserOverrides { get; set; } = SubParserOverrideMode.Own;
     public bool LiveHistory { get; set; } = false;
     public bool SkipFailedDownloads { get; set; } = true;
-    public int NumThreads { get; set; } = 1;
+    /// <summary>
+    ///     How many URLs can rip at once. Two URLs of the same site never rip at the same time, so more than one only
+    ///     helps when the queue holds several sites. Each concurrent rip runs its own browser.
+    /// </summary>
+    public int MaxConcurrentRips { get; set; } = 1;
+
+    /// <summary>Never used; renamed to <see cref="MaxConcurrentRips"/>.</summary>
+    [Obsolete("Renamed to MaxConcurrentRips; kept only to read old config files.")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? NumThreads { get; set; }
+
     public int MaxRetries { get; set; } = 4;
     public int RetryDelay { get; set; } = 1000;
 
@@ -106,6 +116,13 @@ public class GeneralConfig
         foreach (var (name, v) in ParserSpecificSettingsOverrides ?? [])
         {
             GetOrAddSiteConfig(name).Overrides = v;
+            changed = true;
+        }
+
+        if (NumThreads is { } numThreads)
+        {
+            MaxConcurrentRips = Math.Max(1, numThreads);
+            NumThreads = null;
             changed = true;
         }
 

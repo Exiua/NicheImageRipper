@@ -21,7 +21,7 @@ public class Config : IValidatableObject
     public bool? LiveHistory { get; set; }
     public bool? SkipFailedDownloads { get; set; }
     [Range(1, int.MaxValue)]
-    public int? NumThreads { get; set; }
+    public int? MaxConcurrentRips { get; set; }
     [Range(1, int.MaxValue)]
     public int? MaxRetries { get; set; }
     [Range(0, int.MaxValue)]

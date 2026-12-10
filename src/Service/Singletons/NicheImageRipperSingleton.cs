@@ -224,9 +224,9 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
             existingConfig.SkipFailedDownloads = config.SkipFailedDownloads.Value;
         }
 
-        if (config.NumThreads is not null)
+        if (config.MaxConcurrentRips is not null)
         {
-            existingConfig.NumThreads = config.NumThreads.Value;
+            existingConfig.MaxConcurrentRips = config.MaxConcurrentRips.Value;
         }
 
         if (config.MaxRetries is not null)

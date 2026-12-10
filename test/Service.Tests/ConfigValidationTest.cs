@@ -24,7 +24,7 @@ public class ConfigValidationTest
     {
         Assert.Empty(Errors(new Config
         {
-            NumThreads = 4,
+            MaxConcurrentRips = 4,
             MaxRetries = 1,
             RetryDelay = 0,
             SavePath = "Rips",
@@ -34,7 +34,7 @@ public class ConfigValidationTest
     }
 
     [Theory]
-    [InlineData(nameof(Config.NumThreads))]
+    [InlineData(nameof(Config.MaxConcurrentRips))]
     [InlineData(nameof(Config.MaxRetries))]
     public void CountsMustBePositive(string property)
     {

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using NicheImageRipper.Sdk.Configuration;
 
@@ -133,5 +134,17 @@ public class LegacyConfigMigrationTest
         Assert.True(LegacyConfigMigration.MigrateLegacyValues(root));
         Assert.Equal(true, root["PostDownloadAction"]?["FileLevel"]?["RemoveDuplicates"]?.GetValue<bool>());
         Assert.False(LegacyConfigMigration.MigrateLegacyValues(root)); // idempotent once migrated
+    }
+
+    [Theory]
+    [InlineData(3, 3)]
+    [InlineData(0, 1)]
+    public void NumThreadsBecomesMaxConcurrentRips(int numThreads, int expected)
+    {
+        var config = JsonSerializer.Deserialize<GeneralConfig>($$"""{ "NumThreads": {{numThreads}} }""")!;
+
+        Assert.True(config.MigrateLegacy());
+        Assert.Equal(expected, config.MaxConcurrentRips);
+        Assert.DoesNotContain("NumThreads", JsonSerializer.Serialize(config));
     }
 }
