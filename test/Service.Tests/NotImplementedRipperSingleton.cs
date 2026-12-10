@@ -11,12 +11,14 @@ namespace NicheImageRipper.Service.Tests;
 /// <summary>Base for test fakes: override what a test uses; anything else fails loudly.</summary>
 public abstract class NotImplementedRipperSingleton : INicheImageRipperSingleton
 {
-    public event Action? QueueUpdated { add { } remove { } }
-    public event Action<int, int>? ProgressChanged { add { } remove { } }
+    public virtual event Action? QueueUpdated { add { } remove { } }
+    public virtual event Action<int, int>? ProgressChanged { add { } remove { } }
+    public virtual event Action<string, int, int>? RipProgressChanged { add { } remove { } }
 
     public virtual string[] GetQueueSnapshot() => throw new NotImplementedException();
     public virtual string? GetCurrentUrl() => throw new NotImplementedException();
-    public virtual CurrentRipFiles GetCurrentRipFiles() => throw new NotImplementedException();
+    public virtual ActiveRipsResponse GetActiveRips() => throw new NotImplementedException();
+    public virtual CurrentRipFiles GetCurrentRipFiles(string? url = null) => throw new NotImplementedException();
     public virtual string? SaveQueueToFileAndClear() => throw new NotImplementedException();
     public virtual RejectedUrlsInfo Queue(string urls) => throw new NotImplementedException();
     public virtual void ForceQueue(string urls) => throw new NotImplementedException();
@@ -26,7 +28,7 @@ public abstract class NotImplementedRipperSingleton : INicheImageRipperSingleton
     public virtual bool Paused => throw new NotImplementedException();
     public virtual bool Pause() => throw new NotImplementedException();
     public virtual bool Resume() => throw new NotImplementedException();
-    public virtual Task<bool> SkipCurrentFile(CancellationToken cancellationToken = default) =>
+    public virtual Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default) =>
         throw new NotImplementedException();
 
     public virtual IEnumerable<HistoryEntry> GetHistory(int start, int offset, HistoryFilter? filter = null) =>

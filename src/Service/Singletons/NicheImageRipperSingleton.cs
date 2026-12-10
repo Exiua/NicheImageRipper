@@ -18,11 +18,13 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
     private Task _ripTask = Task.CompletedTask;
     public event Action? QueueUpdated;
     public event Action<int, int>? ProgressChanged;
+    public event Action<string, int, int>? RipProgressChanged;
     public NicheImageRipperSingleton(ILogger<NicheImageRipperSingleton> logger)
     {
         _logger = logger;
         _ripper = new NicheImageRipper.Core.NicheImageRipper();
         _ripper.OnProgressChanged += (current, total) => ProgressChanged?.Invoke(current, total);
+        _ripper.OnRipProgressChanged += (url, current, total) => RipProgressChanged?.Invoke(url, current, total);
         _ripper.OnUrlQueueUpdated += () => QueueUpdated?.Invoke();
     }
 
@@ -39,9 +41,15 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
         return _ripper.CurrentUrl;
     }
 
-    public CurrentRipFiles GetCurrentRipFiles()
+    public ActiveRipsResponse GetActiveRips()
     {
-        return _ripper.GetCurrentRipFiles();
+        var rips = _ripper.GetActiveRips().Select(r => new ActiveRip(r.Url, r.Current, r.Total)).ToList();
+        return new ActiveRipsResponse(rips, _ripper.Paused);
+    }
+
+    public CurrentRipFiles GetCurrentRipFiles(string? url = null)
+    {
+        return _ripper.GetCurrentRipFiles(url);
     }
 
     public string? SaveQueueToFileAndClear()
@@ -138,9 +146,9 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
     }
 
     // Not gated on IsRipping: a rip stopped by a failed download can still have that file skipped
-    public Task<bool> SkipCurrentFile(CancellationToken cancellationToken = default)
+    public Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default)
     {
-        return _ripper.SkipCurrentFile(cancellationToken);
+        return _ripper.SkipCurrentFile(url, cancellationToken);
     }
 
     public IEnumerable<HistoryEntry> GetHistory(int start, int offset, HistoryFilter? filter = null)

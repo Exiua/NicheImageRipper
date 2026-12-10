@@ -12,9 +12,22 @@ public sealed class WsEnvelope
     public JsonElement Payload { get; set; }
 }
 
+/// <summary>Progress across every rip in progress: the files done and to download, summed over all of them.</summary>
 public sealed class ProgressChangedEvent
 {
     public int Current { get; set; }
+    public int Total { get; set; }
+}
+
+/// <summary>Progress of one rip.</summary>
+public sealed class RipProgressChangedEvent
+{
+    /// <summary>The URL being ripped.</summary>
+    public required string Url { get; set; }
+
+    public int Current { get; set; }
+
+    /// <summary>Files to download; 0 while the URL is still being parsed.</summary>
     public int Total { get; set; }
 }
 

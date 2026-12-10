@@ -39,11 +39,12 @@ public class StateController(ILogger<StateController> logger, INicheImageRipperS
         return Ok(nicheImageRipperSingleton.Resume());
     }
 
+    /// <summary>Skips the file downloading in a rip; <paramref name="url"/> picks the rip, defaulting to the first.</summary>
     [HttpPost("skip-file")]
-    public async Task<ActionResult<bool>> SkipCurrentFile()
+    public async Task<ActionResult<bool>> SkipCurrentFile([FromQuery] string? url = null)
     {
         logger.LogInformation("Skipping current file");
-        return Ok(await nicheImageRipperSingleton.SkipCurrentFile(CancellationToken.None));
+        return Ok(await nicheImageRipperSingleton.SkipCurrentFile(url, CancellationToken.None));
     }
 
     [HttpGet("paused")]

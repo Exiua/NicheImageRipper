@@ -10,12 +10,21 @@ namespace NicheImageRipper.Service.Singletons;
 public interface INicheImageRipperSingleton
 {
     public event Action? QueueUpdated;
+    /// <summary>Progress summed over every rip in progress.</summary>
     public event Action<int, int>? ProgressChanged;
-    
+    /// <summary>Progress of one rip: its URL, files done, and files to download.</summary>
+    public event Action<string, int, int>? RipProgressChanged;
+
     public string[] GetQueueSnapshot();
+    /// <summary>The URL being ripped, or the one that started first when several are; null when idle.</summary>
     public string? GetCurrentUrl();
-    /// <summary>The files the URL being ripped will download, or those of the last rip if it errored or was interrupted.</summary>
-    public CurrentRipFiles GetCurrentRipFiles();
+    /// <summary>The URLs being ripped with their progress, in the order they started.</summary>
+    public ActiveRipsResponse GetActiveRips();
+    /// <summary>
+    ///     The files <paramref name="url"/>'s rip will download, or those of the last rip if it errored or was
+    ///     interrupted. Defaults to the rip that started first.
+    /// </summary>
+    public CurrentRipFiles GetCurrentRipFiles(string? url = null);
     public string? SaveQueueToFileAndClear();
     public RejectedUrlsInfo Queue(string urls);
     public void ForceQueue(string urls);
@@ -25,7 +34,11 @@ public interface INicheImageRipperSingleton
     public bool Paused { get; }
     public bool Pause();
     public bool Resume();
-    public Task<bool> SkipCurrentFile(CancellationToken cancellationToken = default);
+    /// <summary>
+    ///     Skips the file downloading in <paramref name="url"/>'s rip, or the one a failed download stopped the last rip
+    ///     at. Defaults to the rip that started first.
+    /// </summary>
+    public Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default);
     public IEnumerable<HistoryEntry> GetHistory(int start, int offset, HistoryFilter? filter = null);
     public int GetHistoryCount();
     public GeneralConfig GetConfig();

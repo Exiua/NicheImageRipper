@@ -39,8 +39,27 @@ public class StateControllerTest
         await Assert.ThrowsAsync<IOException>(() => response);
     }
 
+    [Theory]
+    [InlineData("https://b.test/1")]
+    [InlineData(null)]
+    public async Task SkipFileGoesToTheRequestedRip(string? url)
+    {
+        var response = await Controller.SkipCurrentFile(url);
+
+        Assert.IsType<OkObjectResult>(response.Result);
+        Assert.Equal(url, _ripper.SkippedIn);
+    }
+
     private sealed class SavingRipper : NotImplementedRipperSingleton
     {
+        public string? SkippedIn { get; private set; } = "not skipped";
+
+        public override Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default)
+        {
+            SkippedIn = url;
+            return Task.FromResult(true);
+        }
+
         private readonly TaskCompletionSource _save = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public CancellationToken SaveToken { get; private set; }

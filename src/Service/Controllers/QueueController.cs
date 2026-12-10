@@ -51,16 +51,25 @@ public class QueueController(ILogger<QueueController> logger, INicheImageRipperS
         return Ok(queueSnapshot.Length);
     }
     
+    /// <summary>The URL being ripped, or the one that started first when several are.</summary>
     [HttpGet("current")]
     public ActionResult<CurrentUrlResponse> GetCurrentUrl()
     {
         return Ok(new CurrentUrlResponse(nicheImageRipperSingleton.GetCurrentUrl()));
     }
 
-    [HttpGet("current/files")]
-    public ActionResult<CurrentRipFiles> GetCurrentRipFiles()
+    /// <summary>Every URL being ripped with its progress, in the order they started.</summary>
+    [HttpGet("active")]
+    public ActionResult<ActiveRipsResponse> GetActiveRips()
     {
-        return Ok(nicheImageRipperSingleton.GetCurrentRipFiles());
+        return Ok(nicheImageRipperSingleton.GetActiveRips());
+    }
+
+    /// <summary>The files a rip will download; <paramref name="url"/> picks the rip, defaulting to the first.</summary>
+    [HttpGet("current/files")]
+    public ActionResult<CurrentRipFiles> GetCurrentRipFiles([FromQuery] string? url = null)
+    {
+        return Ok(nicheImageRipperSingleton.GetCurrentRipFiles(url));
     }
 
     /// <summary>Saves the queue to a new unfinished-rip file on the backend and clears it.</summary>

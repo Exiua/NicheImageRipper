@@ -28,12 +28,17 @@ dotnet run --project src/Service
 
 In Development the OpenAPI document is served at `/openapi/v1.json`. `CoreService.http` has ready-made requests.
 
+With `MaxConcurrentRips` above 1, URLs of different sites rip at once (never two of the same site).
+`GET /api/queue/active` lists every rip with its progress; `/api/queue/current/files` and `/api/state/skip-file` take
+an optional `?url=` to pick one, and default to the rip that started first.
+
 Stopping the service (Ctrl+C or a service manager's stop) cancels a rip in progress and saves the queue, rip position
 and settings. `PATCH /api/settings` saves settings right away.
 
 ### Live events and logs
 
-`/ws/events` sends JSON envelopes (`WsEnvelope`): log events, queue changes and rip progress. Each client chooses the
+`/ws/events` sends JSON envelopes (`WsEnvelope`): log events, queue changes and rip progress (`ProgressChange` summed
+over every rip, and `RipProgressChange` for each one). Each client chooses the
 lowest log level it receives:
 
 - when connecting, with `?logLevel=Warning` (`Verbose`, `Debug`, `Information`, `Warning`, `Error`, `Fatal`);

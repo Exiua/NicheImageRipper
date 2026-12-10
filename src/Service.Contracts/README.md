@@ -9,7 +9,8 @@ that uses it.
 
 ## WebSocket messages
 
-- Server to client: `WsEnvelope` with a `WsEventType` and a payload (`ProgressChangedEvent`, `LogLevelChangedEvent`,
-  or a log event).
+- Server to client: `WsEnvelope` with a `WsEventType` and a payload (`ProgressChangedEvent`,
+  `RipProgressChangedEvent`, `LogLevelChangedEvent`, or a log event). When several URLs rip at once,
+  `ProgressChangedEvent` sums them and `RipProgressChangedEvent` gives each one's progress.
 - Client to server: `WsClientMessage`; currently only `SetLogLevel`, which picks the lowest `WsLogLevel` the client
   receives.

@@ -384,7 +384,9 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
                         break;
                     }
 
+                    // Per-rip progress isn't shown yet; ProgressChange carries the total across rips
                     case WsEventType.LogLevelChanged:
+                    case WsEventType.RipProgressChange:
                     {
                         break;
                     }

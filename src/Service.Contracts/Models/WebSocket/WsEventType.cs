@@ -12,5 +12,11 @@ public enum WsEventType : int
     ///     service doesn't send logs that detailed.
     /// </summary>
     LogLevelChanged,
+
+    /// <summary>
+    ///     Progress of one rip (<see cref="RipProgressChangedEvent"/>). Sent alongside <see cref="ProgressChange"/>,
+    ///     which sums every rip.
+    /// </summary>
+    RipProgressChange,
     Unknown = int.MaxValue,
 }

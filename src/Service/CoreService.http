@@ -10,6 +10,14 @@ X-API-Key: {{ApiKey}}
 GET {{HostAddress}}/api/queue/current
 X-API-Key: {{ApiKey}}
 
+### Every URL being ripped, with progress (several rip at once when MaxConcurrentRips > 1)
+GET {{HostAddress}}/api/queue/active
+X-API-Key: {{ApiKey}}
+
+### Files of one rip; leave out url for the rip that started first
+GET {{HostAddress}}/api/queue/current/files?url=https://example.com/gallery/1
+X-API-Key: {{ApiKey}}
+
 ###
 POST {{HostAddress}}/api/queue
 X-API-Key: {{ApiKey}}
