@@ -145,7 +145,11 @@ public class FileRipper : IDisposable
 
     private double FailureThreshold { get; set; } = 0.5;
     private WebDriverPool DriverPool { get; }
-    private WebDriver WebDriver { get; set; }
+    private WebDriver? _webDriver;
+
+    /// <summary>The driver this ripper holds, acquired by <see cref="LoadCorrectWebDriver"/> when its first rip starts.</summary>
+    private WebDriver WebDriver =>
+        _webDriver ?? throw new InvalidOperationException("No WebDriver acquired yet; the rip hasn't started");
     private ILogger Logger { get; }
 
     /// <summary>
@@ -206,8 +210,8 @@ public class FileRipper : IDisposable
     public event ProgressChangedHandler? OnProgressChanged;
 
     /// <summary>
-    ///     Constructs a ripper bound to a driver pool and a fixed set of rip-wide options. A fresh
-    ///     <see cref="WebDriver"/> is acquired immediately and held until <see cref="Dispose"/>.
+    ///     Constructs a ripper bound to a driver pool and a fixed set of rip-wide options. A
+    ///     <see cref="WebDriver"/> is acquired when the first rip starts and held until <see cref="Dispose"/>.
     /// </summary>
     /// <param name="driverPool">Pool to acquire/release Selenium drivers from for the lifetime of this instance.</param>
     /// <param name="filenameScheme">How filenames are generated for downloaded files.</param>
@@ -232,7 +236,6 @@ public class FileRipper : IDisposable
         SleepTime = 0.2f;
         CurrentIndex = 0;
         DriverPool = driverPool;
-        WebDriver = driverPool.AcquireDriver(true);
         Logger = Log.ForContext<FileRipper>();
 
         StrategyRegistry = DownloadCompositionRoot.BuildStrategyRegistry();
@@ -275,31 +278,33 @@ public class FileRipper : IDisposable
     }
 
     /// <summary>
-    ///     Ensures <see cref="WebDriver"/> matches what the current site requires (headless vs. non-headless),
-    ///     swapping it out via <see cref="DriverPool"/> only when the current driver doesn't match.
+    ///     Ensures this ripper holds a driver of the kind the current site requires (headless vs. non-headless),
+    ///     waiting for a free one if the pool is full, and swapping the held one only when it doesn't match.
     /// </summary>
-    private void LoadCorrectWebDriver()
+    private async Task LoadCorrectWebDriver(CancellationToken cancellationToken)
     {
         var needsNonHeadless = WebDriverPreferenceProviders.Any(p => p.AppliesTo(SiteName) && p.RequiresNonHeadless);
+        if (_webDriver is null)
+        {
+            _webDriver = await DriverPool.AcquireDriverAsync(!needsNonHeadless, cancellationToken);
+            return;
+        }
 
-        if (needsNonHeadless == !WebDriver.IsHeadless)
+        if (needsNonHeadless == !_webDriver.IsHeadless)
         {
             return; // already on the correct driver
         }
 
-        var previous = WebDriver;
-        Logger.Debug("Releasing {DriverType} driver", previous.IsHeadless ? "headless" : "non-headless");
-        DriverPool.ReleaseDriver(previous);
-        Logger.Debug("Acquiring {DriverType} driver", needsNonHeadless ? "non-headless" : "headless");
+        Logger.Debug("Swapping the {DriverType} driver", _webDriver.IsHeadless ? "headless" : "non-headless");
+        var previous = _webDriver;
         try
         {
-            WebDriver = DriverPool.AcquireDriver(!needsNonHeadless);
+            _webDriver = DriverPool.SwapDriver(previous, !needsNonHeadless);
         }
         catch
         {
-            // Take back a driver of the previous kind so WebDriver always refers to one this ripper holds;
-            // otherwise Dispose() would release the already-released driver a second time
-            WebDriver = DriverPool.AcquireDriver(previous.IsHeadless);
+            // The pool took the previous driver back and gave up the lease; the next rip acquires a new one
+            _webDriver = null;
             throw;
         }
     }
@@ -378,7 +383,7 @@ public class FileRipper : IDisposable
     /// </summary>
     private async Task FileGetter(CancellationToken cancellationToken = default)
     {
-        LoadCorrectWebDriver();
+        await LoadCorrectWebDriver(cancellationToken);
         DownloadContext = BuildDownloadContext();
 
         //var htmlParser = HtmlParserOrchestrator.GetParser(SiteName, );
@@ -1308,7 +1313,11 @@ public class FileRipper : IDisposable
 
         _disposed = true;
         Session.Dispose();
-        DriverPool.ReleaseDriver(WebDriver);
+        if (_webDriver is not null)
+        {
+            DriverPool.ReleaseDriver(_webDriver);
+        }
+
         GC.SuppressFinalize(this);
     }
 
