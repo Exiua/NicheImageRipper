@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using NicheImageRipper.Core.Cache;
 using NicheImageRipper.Core.DataStructures;
-using NicheImageRipper.Core.Driver;
 using NicheImageRipper.Core.Enums;
 using NicheImageRipper.Core.ExtensionMethods;
 using NicheImageRipper.Core.FileDownloading;
@@ -20,7 +19,6 @@ using NicheImageRipper.Sdk.FileDownloading;
 using NicheImageRipper.Sdk.Managers;
 using NicheImageRipper.Sdk.SiteParsing;
 using NicheImageRipper.Sdk.Utility;
-using OpenQA.Selenium;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -44,9 +42,6 @@ public partial class NicheImageRipper : IDisposable
 
     // Guards UrlQueue against the rip loop and UI/service threads modifying it at the same time
     private readonly Lock _urlQueueLock = new();
-
-    /// <summary>URL currently being ripped, or null when idle.</summary>
-    public string? CurrentUrl { get; private set; }
 
     /// <summary>Thread-safe copy of the queue, for displaying while a rip is running.</summary>
     public List<string> GetUrlQueueSnapshot()
@@ -75,12 +70,7 @@ public partial class NicheImageRipper : IDisposable
         }
     }
 
-    public bool Interrupted { get; set; }
-    public FileRipper? Ripper { get; set; }
-    public bool Paused => Ripper?.Paused ?? false;
-
     public event Action? OnUrlQueueUpdated;
-    public event Action<int, int>? OnProgressChanged;
 
     /// <summary>What to do with a queued URL that's already in the rip history.</summary>
     public static ReRipBehavior ReRipBehavior
@@ -151,8 +141,6 @@ public partial class NicheImageRipper : IDisposable
         set => Config.SaveUnfinishedUrls = value;
     }
 
-    private WebDriverPool WebDriverPool { get; } = new(1);
-
     protected static HistoryManager HistoryDb => HistoryManager.Instance;
 
     protected bool Debugging { get; set; }
@@ -221,59 +209,6 @@ public partial class NicheImageRipper : IDisposable
                 AddToUrlQueue(historyEntry.Url, noCheck: true);
             }
         }
-    }
-
-    public bool Resume()
-    {
-        if (Ripper is null)
-        {
-            return false;
-        }
-
-        Ripper.Paused = false;
-        return true;
-    }
-
-    public bool Pause()
-    {
-        if (Ripper is null)
-        {
-            return false;
-        }
-
-        Ripper.Paused = true;
-        return true;
-    }
-
-    /// <summary>
-    ///     Skips the file currently downloading, or the one a failed download stopped the rip at, leaving an empty
-    ///     <c>&lt;filename&gt;.skip</c> marker.
-    /// </summary>
-    /// <returns>True if there was a file to skip.</returns>
-    public async Task<bool> SkipCurrentFile(CancellationToken cancellationToken = default)
-    {
-        return Ripper is not null && await Ripper.SkipCurrentFile(cancellationToken);
-    }
-
-    /// <summary>
-    ///     The files the URL being ripped will download, or those of the last rip if it errored or was interrupted.
-    ///     Empty when idle after a finished rip, or while the URL is still being parsed.
-    /// </summary>
-    public CurrentRipFiles GetCurrentRipFiles()
-    {
-        var currentUrl = CurrentUrl;
-        if (Ripper is null)
-        {
-            return CurrentRipFiles.Empty;
-        }
-
-        if (currentUrl is not null)
-        {
-            // Report the URL even before it's parsed, so the window can tell parsing apart from idle
-            return Ripper.GetCurrentRipFiles() with { Url = currentUrl, Stopped = false };
-        }
-
-        return Ripper.LastRipFinished ? CurrentRipFiles.Empty : Ripper.GetCurrentRipFiles();
     }
 
     public static List<HistoryEntry> GetHistoryPage(int start, int offset, HistoryFilter? filter = null)
@@ -348,62 +283,6 @@ public partial class NicheImageRipper : IDisposable
         return url.Split("?")[0];
     }
 
-    /// <summary>Rips queued URLs until the queue is empty, or stops early when nothing more can be saved.</summary>
-    public async Task<RipStopReason> Rip(CancellationToken cancellationToken = default)
-    {
-        Interlocked.Exchange(ref _ripping, 1);
-        try
-        {
-            Ripper ??= new FileRipper(WebDriverPool, FilenameScheme, UnzipProtocol, PostDownloadAction);
-            Ripper.OnProgressChanged += OnProgressChangedHandler;
-            if (_cleanStartUrl is not null)
-            {
-                Ripper.CleanStartUrl = _cleanStartUrl;
-                _cleanStartUrl = null;
-            }
-
-            Logger.Debug("Ripper created");
-            Logger.Debug("Starting rip");
-            while (UrlQueue.Count != 0)
-            {
-                Logger.Debug("Queue size: {QueueCount}", UrlQueue.Count);
-                var result = await RipUrl(cancellationToken);
-                switch (result.Outcome)
-                {
-                    case RipUrlOutcome.OutOfDiskSpace:
-                        // Every later download would fail the same way, so stop rather than fail through the whole queue
-                        return RipStopReason.OutOfDiskSpace;
-                    case RipUrlOutcome.Ripped:
-                        Logger.Debug("Ripped URL: {Url:l}", result.Url);
-                        if (!Ripper.NoNewItems)
-                        {
-                            UpdateHistory(Ripper.FolderInfo, result.Url);
-                        }
-
-                        break;
-                    case RipUrlOutcome.QueueEmpty:
-                        break;
-                }
-
-                SaveUnfinishedUrlsToDisk(); // Save after each rip to avoid data loss
-            }
-
-            return RipStopReason.QueueFinished;
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _ripping, 0);
-        }
-    }
-
-    private int _ripping;
-
-    // Handed to the FileRipper when the next rip starts, since it isn't created until then
-    private string? _cleanStartUrl;
-
-    /// <summary>Whether <see cref="Rip"/> is running.</summary>
-    public bool IsRipping => Volatile.Read(ref _ripping) != 0;
-
     /// <summary>
     ///     Gets the URL at the head of the queue ready to be ripped from scratch by the next <see cref="Rip"/>. If it was
     ///     ripped before or a rip of it was left unfinished, its resume position, rip state, partial save, gallery update
@@ -459,47 +338,6 @@ public partial class NicheImageRipper : IDisposable
                Sdk.Managers.TimeSensitiveParserStateManager.Instance.HasLinks(url);
     }
 
-    private Type? ResolveParserType(string url)
-    {
-        try
-        {
-            var (siteName, _) = UrlUtility.SiteCheck(url, new Dictionary<string, string>());
-            return HtmlParserFactory.ResolveType(siteName);
-        }
-        catch (RipperException e)
-        {
-            Logger.Debug(e, "No parser for {Url}, so no parser cache to clear", url);
-            return null;
-        }
-    }
-
-    private enum RipUrlOutcome
-    {
-        Ripped,
-        QueueEmpty, // emptied by the user between the loop check and taking the next URL
-        OutOfDiskSpace,
-    }
-
-    private readonly record struct RipUrlResult(RipUrlOutcome Outcome, string Url = "");
-
-    /// <summary>Logs the stop and saves the queue if it still can; the URL being ripped stays queued.</summary>
-    private RipUrlResult StopForDiskSpace(string url, Exception exception)
-    {
-        _lastException = exception;
-        Logger.Error(exception, "Not enough disk space while ripping {Url}. Stopping; the queue is kept so you can " +
-                                "continue once space is freed.", url);
-        try
-        {
-            SaveUnfinishedUrlsToDisk();
-        }
-        catch (IOException saveError)
-        {
-            Logger.Warning("Couldn't save the unfinished URL list either: {Reason}", saveError.Message);
-        }
-
-        return new RipUrlResult(RipUrlOutcome.OutOfDiskSpace, url);
-    }
-
     public static List<string> GetSupportedSites()
     {
         var supportedUrls = HtmlParserFactory.SupportedUrls.ToList();
@@ -539,144 +377,6 @@ public partial class NicheImageRipper : IDisposable
         }
 
         return schemaByName;
-    }
-
-    private async Task<RipUrlResult> RipUrl(CancellationToken cancellationToken = default)
-    {
-        string url;
-        lock (_urlQueueLock)
-        {
-            if (UrlQueue.Count == 0)
-            {
-                Logger.Information("No URLs to rip.");
-                return new RipUrlResult(RipUrlOutcome.QueueEmpty);
-            }
-
-            url = UrlQueue[0];
-        }
-
-        Logger.Information("{Url:l}", url);
-        Interrupted = true;
-        CurrentUrl = url;
-        OnUrlQueueUpdated?.Invoke();
-
-        try
-        {
-            for (var retry = 0; retry < MaxRetries; retry++)
-            {
-                try
-                {
-                    var start = DateTime.Now;
-                    await Ripper!.Rip(url, cancellationToken);
-                    var elapsed = DateTime.Now - start;
-                    var elapsedFormatted =
-                        $"{elapsed.Hours:D2}:{elapsed.Minutes:D2}:{elapsed.Seconds:D2}.{elapsed.Milliseconds:D3}";
-                    Logger.Information("Ripped {Url:l} in {Elapsed:l}", url, elapsedFormatted);
-                    FailedUrlLog.RecordAll(Ripper.Failures);
-                    //OnUrlRipComplete?.Invoke();
-                    _lastException = null;
-                    break;
-                }
-                catch (WebDriverException e) when (e.Message.Contains("The HTTP request to the remote WebDriver",
-                                                       "timed out") && retry < MaxRetries - 1)
-                {
-                    Logger.Error("Failed to rip {Url} due to WebDriver timeout. Retrying... ({Retry}/{MaxRetries})", url,
-                        retry + 1, MaxRetries);
-                    await Task.Delay(10000, cancellationToken);
-                }
-                // A full disk surfaces as an IOException (possibly wrapped) from whichever code path was writing
-                catch (Exception e) when (DiskSpaceUtility.IsDiskFull(e))
-                {
-                    return StopForDiskSpace(url, e);
-                }
-                catch (Exception e)
-                {
-                    if (retry == MaxRetries - 1)
-                    {
-                        _lastException = e;
-                        Logger.Error("Failed to rip {Url} after {MaxRetries} attempts.", url, MaxRetries);
-                        if (e is not OperationCanceledException)
-                        {
-                            RecordRipFailures(url, e);
-                        }
-
-                        SaveUnfinishedUrlsToDisk();
-                        throw;
-                    }
-
-                    await Task.Delay(RetryDelay, cancellationToken);
-                    if (Debugging)
-                    {
-                        Logger.Error(e, "Failed to rip {Url} on attempt {Retry}.", url, retry);
-                        PauseForDebugging();
-                    }
-                }
-            }
-
-            Interrupted = false;
-            lock (_urlQueueLock)
-            {
-                // Remove by value, not index 0: the user may have dequeued this or other URLs while it was ripping
-                UrlQueue.Remove(url);
-            }
-
-            CurrentUrl = null;
-            OnUrlQueueUpdated?.Invoke();
-            return new RipUrlResult(RipUrlOutcome.Ripped, url);
-        }
-        finally
-        {
-            // A clean start only applies to this attempt at the URL, not to it being queued again later
-            if (Ripper!.CleanStartUrl == url)
-            {
-                Ripper.CleanStartUrl = null;
-            }
-
-            if (CurrentUrl is not null)
-            {
-                CurrentUrl = null;
-                OnUrlQueueUpdated?.Invoke();
-            }
-        }
-    }
-
-    /// <summary>
-    ///     Writes what the last attempt at <paramref name="url"/> couldn't parse or download, plus an entry for the
-    ///     gallery itself unless its parse failure already is one.
-    /// </summary>
-    private void RecordRipFailures(string url, Exception exception)
-    {
-        var failures = Ripper!.Failures;
-        FailedUrlLog.RecordAll(failures);
-        if (failures.All(f => f.Stage != FailureStage.Parse))
-        {
-            FailedUrlLog.Record(FailedUrlEntry.Create(FailureStage.Rip, FailedUrlLog.Classify(exception),
-                nameof(FileRipper), url, reason: exception.Message));
-        }
-    }
-
-    /// <summary>Called after a failed attempt when <see cref="Debugging"/> is on, before retrying.</summary>
-    /// <remarks>Does nothing here; an interactive host can override it to wait for the user (e.g. a key press).</remarks>
-    protected virtual void PauseForDebugging()
-    {
-    }
-
-    private void OnProgressChangedHandler(int current, int total)
-    {
-        OnProgressChanged?.Invoke(current, total);
-    }
-
-    public async Task SaveData(CancellationToken cancellationToken = default)
-    {
-        SaveUnfinishedUrlsToDisk();
-
-        // Interrupted is only set after creating ImageRipper
-        if (Interrupted && Ripper!.CurrentIndex > 1)
-        {
-            await Ripper.SaveCurrentRipPosition(cancellationToken);
-        }
-
-        Config.SaveConfig();
     }
 
     /// <summary>Folder (relative to the working directory) holding one JSON URL list per unfinished rip.</summary>
@@ -996,6 +696,7 @@ public partial class NicheImageRipper : IDisposable
             UrlQueue.Add(normalizedUrl);
         }
 
+        SignalQueueChanged();
         return null;
     }
 
@@ -1046,6 +747,7 @@ public partial class NicheImageRipper : IDisposable
 
         if (added)
         {
+            SignalQueueChanged();
             OnUrlQueueUpdated?.Invoke();
         }
         else
@@ -1075,6 +777,7 @@ public partial class NicheImageRipper : IDisposable
             }
         }
 
+        SignalQueueChanged();
         OnUrlQueueUpdated?.Invoke();
     }
 
@@ -1124,13 +827,7 @@ public partial class NicheImageRipper : IDisposable
         }
 
         _disposed = true;
-        if (Ripper is not null)
-        {
-            Ripper.OnProgressChanged -= OnProgressChangedHandler;
-            Ripper.Dispose();
-        }
-
-        WebDriverPool.Dispose();
+        DisposeRippers();
         GC.SuppressFinalize(this);
     }
 

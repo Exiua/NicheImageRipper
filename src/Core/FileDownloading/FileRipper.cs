@@ -27,7 +27,7 @@ namespace NicheImageRipper.Core.FileDownloading;
 ///     or external-tool delegation), executes that plan through the registered <see cref="IFileDownloadStrategy"/>
 ///     implementations, and persists/restores progress across interrupted runs.
 /// </summary>
-public class FileRipper : IDisposable
+public class FileRipper : IUrlRipper
 {
     private const int MillisecondsInSecond = 1000;
 
@@ -1079,6 +1079,9 @@ public class FileRipper : IDisposable
     {
         return RipResumeStore.SavePositionAsync(GivenUrl, CurrentIndex, cancellationToken);
     }
+
+    Task IUrlRipper.SaveCurrentRipPosition(CancellationToken cancellationToken) =>
+        SaveCurrentRipPosition(cancellationToken);
 
     /// <summary>
     /// Advances <paramref name="url"/>'s saved resume position by one, without needing an active <see cref="FileRipper"/> instance.
