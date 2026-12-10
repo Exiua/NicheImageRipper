@@ -273,6 +273,7 @@ public class FileRipper : IDisposable
         Logger.Debug("Site Name: {SiteName}", SiteName);
 
         LastRipFinished = false;
+        using var _ = PartialSaveManager.Instance.MarkInUse(GivenUrl);
         await FileGetter(cancellationToken);
         LastRipFinished = true;
     }

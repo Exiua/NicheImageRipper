@@ -28,9 +28,55 @@ public class PartialSaveManager : ICacheOwner
 
     private readonly Lock _databaseLock = new();
 
+    // URLs being ripped, with how many rips of each, whose saves aren't evicted to make room. Guarded by _databaseLock
+    private readonly Dictionary<string, int> _inUse = [];
+
     private PartialSaveManager()
     {
         Initialize();
+    }
+
+    /// <summary>
+    ///     Keeps <paramref name="url"/>'s save from being evicted to make room for other saves until the returned
+    ///     handle is disposed. Held by a rip for as long as it runs, so concurrent rips can't evict each other's links.
+    /// </summary>
+    public IDisposable MarkInUse(string url)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(url);
+        lock (_databaseLock)
+        {
+            _inUse[url] = _inUse.GetValueOrDefault(url) + 1;
+        }
+
+        return new InUseHandle(this, url);
+    }
+
+    private void ReleaseInUse(string url)
+    {
+        lock (_databaseLock)
+        {
+            if (_inUse.TryGetValue(url, out var count) && count > 1)
+            {
+                _inUse[url] = count - 1;
+            }
+            else
+            {
+                _inUse.Remove(url);
+            }
+        }
+    }
+
+    private sealed class InUseHandle(PartialSaveManager owner, string url) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                owner.ReleaseInUse(url);
+            }
+        }
     }
 
     private void Initialize()
@@ -126,19 +172,25 @@ public class PartialSaveManager : ICacheOwner
 
                     if (saveCount >= MaxSaves)
                     {
-                        // LIFO by LastUsed: remove the most recently used save.
+                        // LIFO by LastUsed: remove the most recently used save, leaving those of rips in progress.
+                        // If every save belongs to one, go over the limit rather than lose a rip's links
                         const string findSaveToEvictQuery = """
                                                             SELECT id
                                                             FROM partial_saves
+                                                            WHERE Url NOT IN @InUse
                                                             ORDER BY LastUsed DESC, id DESC
                                                             LIMIT 1;
                                                             """;
 
-                        var saveToEvictId = _connection.QuerySingle<long>(
+                        var saveToEvictId = _connection.QuerySingleOrDefault<long?>(
                             findSaveToEvictQuery,
-                            transaction: transaction);
+                            new { InUse = _inUse.Keys.ToList() },
+                            transaction);
 
-                        DeletePartialSave(saveToEvictId, transaction);
+                        if (saveToEvictId.HasValue)
+                        {
+                            DeletePartialSave(saveToEvictId.Value, transaction);
+                        }
                     }
                 }
 
@@ -288,6 +340,14 @@ public class PartialSaveManager : ICacheOwner
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(url);
 
+        lock (_databaseLock)
+        {
+            return GetPartialSaveLocked(url);
+        }
+    }
+
+    private PartialSaveEntry? GetPartialSaveLocked(string url)
+    {
         const string getPartialSaveQuery = """
                                            SELECT
                                                id,
@@ -371,6 +431,14 @@ public class PartialSaveManager : ICacheOwner
 
     public void ClearPartialSaves()
     {
+        lock (_databaseLock)
+        {
+            ClearPartialSavesLocked();
+        }
+    }
+
+    private void ClearPartialSavesLocked()
+    {
         var openedConnection = false;
 
         if (_connection.State != ConnectionState.Open)
@@ -420,15 +488,15 @@ public class PartialSaveManager : ICacheOwner
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(url);
 
-        var openedConnection = false;
-        if (_connection.State != ConnectionState.Open)
-        {
-            _connection.Open();
-            openedConnection = true;
-        }
-
         lock (_databaseLock)
         {
+            var openedConnection = false;
+            if (_connection.State != ConnectionState.Open)
+            {
+                _connection.Open();
+                openedConnection = true;
+            }
+
             using var transaction = _connection.BeginTransaction();
             try
             {
