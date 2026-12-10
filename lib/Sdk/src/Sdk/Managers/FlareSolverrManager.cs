@@ -6,76 +6,191 @@ using Serilog;
 
 namespace NicheImageRipper.Sdk.Managers;
 
+/// <summary>
+///     Shares one FlareSolverr session between everything that needs a site solution. Safe to use from concurrent
+///     rips: only one caller creates the session, and deleting it while another caller's request is using it only
+///     retires it, so it's deleted once that request finishes and the next request gets a new session.
+/// </summary>
 public class FlareSolverrManager(string flareSolverrUri)
 {
     public static FlareSolverrManager Instance { get; } = new(Configuration.Config.Instance.FlareSolverrUri);
-    
+
     private readonly FlareSolverrClient _flareSolverrClient = new(flareSolverrUri);
     private readonly ILogger _logger = Log.ForContext<FlareSolverrManager>();
-    
-    private string? _sessionId;
 
-    private async Task CreateSession(CancellationToken cancellationToken = default)
+    // Held while getting or creating the session, so concurrent callers don't each create one
+    private readonly SemaphoreSlim _sessionGate = new(1, 1);
+
+    // Guards _session, the sessions' user counts and _retiring
+    private readonly Lock _lock = new();
+
+    private Session? _session;
+
+    // Retired sessions still in use, so listing sessions doesn't adopt one that's about to be deleted
+    private readonly HashSet<string> _retiring = [];
+
+    private sealed class Session(string id)
+    {
+        public string Id { get; } = id;
+        public int Users { get; set; }
+    }
+
+    private async Task<Session> CreateSession(CancellationToken cancellationToken = default)
     {
         var response = await _flareSolverrClient.CreateSession(cancellationToken: cancellationToken);
         if (response is not SessionCreationResponse sessionCreationResponse)
         {
             throw new FailedToCreateSession();
         }
-        
-        _sessionId = sessionCreationResponse.Session;
+
+        return new Session(sessionCreationResponse.Session);
     }
 
-    private async Task GetSession(CancellationToken cancellationToken = default)
+    private async Task<Session> GetOrCreateSession(CancellationToken cancellationToken = default)
     {
         var response = await _flareSolverrClient.ListSessions(cancellationToken: cancellationToken);
         if (response is not SessionListResponse sessionListResponse)
         {
             throw new FailedToListSessionsException();
         }
-        
-        if (sessionListResponse.Sessions.Count == 0)
+
+        string? existing;
+        lock (_lock)
         {
-            await CreateSession(cancellationToken);
+            existing = sessionListResponse.Sessions.FirstOrDefault(id => !_retiring.Contains(id));
         }
-        else
+
+        return existing is null ? await CreateSession(cancellationToken) : new Session(existing);
+    }
+
+    /// <summary>Leases the current session, getting or creating one if there isn't one.</summary>
+    private async Task<Session> AcquireSession(CancellationToken cancellationToken)
+    {
+        lock (_lock)
         {
-            _sessionId = sessionListResponse.Sessions[0];
+            if (_session is { } current)
+            {
+                current.Users++;
+                return current;
+            }
+        }
+
+        await _sessionGate.WaitAsync(cancellationToken);
+        try
+        {
+            lock (_lock)
+            {
+                // Another caller may have created it while this one waited
+                if (_session is { } current)
+                {
+                    current.Users++;
+                    return current;
+                }
+            }
+
+            var session = await GetOrCreateSession(cancellationToken);
+            lock (_lock)
+            {
+                _session = session;
+                session.Users++;
+                return session;
+            }
+        }
+        finally
+        {
+            _sessionGate.Release();
         }
     }
-    
+
+    private async Task ReleaseSession(Session session)
+    {
+        bool deleteNow;
+        lock (_lock)
+        {
+            session.Users--;
+            deleteNow = session.Users == 0 && _retiring.Contains(session.Id);
+        }
+
+        if (deleteNow)
+        {
+            await DeleteRetiredSession(session.Id);
+        }
+    }
+
+    private async Task DeleteRetiredSession(string sessionId)
+    {
+        try
+        {
+            var response = await _flareSolverrClient.DeleteSession(sessionId);
+            if (response.Status != "ok")
+            {
+                _logger.Warning("Failed to delete retired FlareSolverr session {SessionId}", sessionId);
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            _logger.Warning(e, "Failed to delete retired FlareSolverr session {SessionId}", sessionId);
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _retiring.Remove(sessionId);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Deletes the current session, so the next request starts a new one. If a request is using it, it's deleted
+    ///     when that request finishes instead, and <paramref name="suppressException"/> doesn't apply.
+    /// </summary>
     public async Task DeleteSession(bool suppressException = false, CancellationToken cancellationToken = default)
     {
-        if (_sessionId is null)
+        Session session;
+        lock (_lock)
         {
-            return;
+            if (_session is null)
+            {
+                return;
+            }
+
+            session = _session;
+            _session = null;
+            if (session.Users > 0)
+            {
+                _retiring.Add(session.Id);
+                _logger.Debug("FlareSolverr session {SessionId} is in use; deleting it once it's released",
+                    session.Id);
+                return;
+            }
         }
-        
-        var response = await _flareSolverrClient.DeleteSession(_sessionId, cancellationToken: cancellationToken);
+
+        var response = await _flareSolverrClient.DeleteSession(session.Id, cancellationToken: cancellationToken);
         if (response.Status != "ok" && !suppressException)
         {
             throw new FailedToDeleteSessionException();
         }
-        
-        _sessionId = null;
     }
-    
+
     public async Task<Solution> GetSiteSolution(string url, List<Dictionary<string, string>>? cookies = null, CancellationToken cancellationToken = default)
     {
         _logger.Debug("Getting site solution for {Url}", url);
-        if (_sessionId is null)
+        var session = await AcquireSession(cancellationToken);
+        try
         {
-            await GetSession(cancellationToken);
-        }
-        
-        var payload = GetRequestPayload.SetUrl(url).SetSession(_sessionId!).SetCookies(cookies);
-        var response = await _flareSolverrClient.GetRequest(payload, cancellationToken: cancellationToken);
-        if (response is not RequestResponse requestResponse)
-        {
-            throw new FailedToGetSolutionException();
-        }
+            var payload = GetRequestPayload.SetUrl(url).SetSession(session.Id).SetCookies(cookies);
+            var response = await _flareSolverrClient.GetRequest(payload, cancellationToken: cancellationToken);
+            if (response is not RequestResponse requestResponse)
+            {
+                throw new FailedToGetSolutionException();
+            }
 
-        _logger.Debug("Got site solution");
-        return requestResponse.Solution;
+            _logger.Debug("Got site solution");
+            return requestResponse.Solution;
+        }
+        finally
+        {
+            await ReleaseSession(session);
+        }
     }
 }

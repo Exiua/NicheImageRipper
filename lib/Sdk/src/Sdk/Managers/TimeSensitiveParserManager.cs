@@ -6,12 +6,16 @@ namespace NicheImageRipper.Sdk.Managers;
 /// <summary>
 /// File-backed store for link lists cached by <see cref="SiteParsing.TimeSensitiveHtmlParser"/> subclasses
 /// during their original <c>Parse()</c> call, so a later <c>UpdateLinks</c> refresh can resume from them.
+/// Safe to use from concurrent rips.
 /// </summary>
 public sealed class TimeSensitiveParserStateManager : ITimeSensitiveParserStateManager
 {
     private const string StatePath = "time_sensitive_parser_state.json";
 
     public static ITimeSensitiveParserStateManager Instance { get; } = new TimeSensitiveParserStateManager();
+
+    // Guards State and the file, so concurrent rips can't corrupt either
+    private readonly Lock _lock = new();
 
     private Dictionary<string, List<string>> State { get; }
 
@@ -25,29 +29,47 @@ public sealed class TimeSensitiveParserStateManager : ITimeSensitiveParserStateM
 
     public void StoreLinks(string parserKey, string ripUrl, IReadOnlyList<string> links)
     {
-        State[Key(parserKey, ripUrl)] = links.ToList();
-        Save();
+        lock (_lock)
+        {
+            State[Key(parserKey, ripUrl)] = links.ToList();
+            Save();
+        }
     }
 
-    public List<string>? GetLinks(string parserKey, string ripUrl) =>
-        State.GetValueOrDefault(Key(parserKey, ripUrl));
+    /// <summary>A copy of the stored links, so callers can't change them out from under the store.</summary>
+    public List<string>? GetLinks(string parserKey, string ripUrl)
+    {
+        lock (_lock)
+        {
+            return State.GetValueOrDefault(Key(parserKey, ripUrl))?.ToList();
+        }
+    }
 
-    public bool HasLinks(string ripUrl) => State.Keys.Any(key => IsKeyFor(key, ripUrl));
+    public bool HasLinks(string ripUrl)
+    {
+        lock (_lock)
+        {
+            return State.Keys.Any(key => IsKeyFor(key, ripUrl));
+        }
+    }
 
     public void RemoveLinks(string ripUrl)
     {
-        var keys = State.Keys.Where(key => IsKeyFor(key, ripUrl)).ToList();
-        if (keys.Count == 0)
+        lock (_lock)
         {
-            return;
-        }
+            var keys = State.Keys.Where(key => IsKeyFor(key, ripUrl)).ToList();
+            if (keys.Count == 0)
+            {
+                return;
+            }
 
-        foreach (var key in keys)
-        {
-            State.Remove(key);
-        }
+            foreach (var key in keys)
+            {
+                State.Remove(key);
+            }
 
-        Save();
+            Save();
+        }
     }
 
     private static string Key(string parserKey, string ripUrl) => $"{parserKey}:{ripUrl}";
