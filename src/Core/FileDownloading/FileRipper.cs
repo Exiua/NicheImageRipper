@@ -389,7 +389,7 @@ public class FileRipper : IDisposable
 
         //var htmlParser = HtmlParserOrchestrator.GetParser(SiteName, );
         //Logger.Debug("Constructed HtmlParser");
-        var htmlParser = new HtmlParserOrchestrator(WebDriver, RequestHeaders, FilenameScheme);
+        using var htmlParser = new HtmlParserOrchestrator(WebDriver, RequestHeaders, FilenameScheme);
         _parsedUrl = null;
         try
         {

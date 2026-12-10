@@ -56,6 +56,25 @@ public partial class NicheImageRipper : IDisposable
             return [..UrlQueue];
         }
     }
+    private bool IsQueued(string url)
+    {
+        lock (_urlQueueLock)
+        {
+            return UrlQueue.Contains(url);
+        }
+    }
+
+    private int UrlQueueCount
+    {
+        get
+        {
+            lock (_urlQueueLock)
+            {
+                return UrlQueue.Count;
+            }
+        }
+    }
+
     public bool Interrupted { get; set; }
     public FileRipper? Ripper { get; set; }
     public bool Paused => Ripper?.Paused ?? false;
@@ -286,7 +305,7 @@ public partial class NicheImageRipper : IDisposable
                 Logger.Debug("Checking URL: {Url}", normalizedUrl);
                 if (UrlUtility.UrlCheck(normalizedUrl))
                 {
-                    if (UrlQueue.All(queuedUrl => queuedUrl != normalizedUrl))
+                    if (!IsQueued(normalizedUrl))
                     {
                         var result = AddToUrlQueue(normalizedUrl, i);
                         failedUrls.AddIfNotNull(result);
@@ -707,10 +726,13 @@ public partial class NicheImageRipper : IDisposable
         }
 
         // The session's own snapshot holds (at most) these same URLs, so the saved file supersedes it
-        if (_unfinishedUrlsPath is not null)
+        lock (_unfinishedUrlsLock)
         {
-            FileUtility.SilentlyRemoveFile(_unfinishedUrlsPath);
-            _unfinishedUrlsPath = null;
+            if (_unfinishedUrlsPath is not null)
+            {
+                FileUtility.SilentlyRemoveFile(_unfinishedUrlsPath);
+                _unfinishedUrlsPath = null;
+            }
         }
 
         Logger.Information("Saved {Count} queued URL(s) to {Path} and cleared the queue", urls.Count, path);
@@ -725,20 +747,27 @@ public partial class NicheImageRipper : IDisposable
             return;
         }
 
-        if (UrlQueue.Count == 0)
+        // Concurrent rips each save after finishing a URL, so only one writes the file at a time
+        lock (_unfinishedUrlsLock)
         {
-            if (_unfinishedUrlsPath is not null)
+            var urls = GetUrlQueueSnapshot();
+            if (urls.Count == 0)
             {
-                FileUtility.SilentlyRemoveFile(_unfinishedUrlsPath);
-                _unfinishedUrlsPath = null;
+                if (_unfinishedUrlsPath is not null)
+                {
+                    FileUtility.SilentlyRemoveFile(_unfinishedUrlsPath);
+                    _unfinishedUrlsPath = null;
+                }
+
+                return;
             }
 
-            return;
+            _unfinishedUrlsPath ??= ResolveUnfinishedUrlsPath();
+            JsonUtility.Serialize(_unfinishedUrlsPath, urls);
         }
-
-        _unfinishedUrlsPath ??= ResolveUnfinishedUrlsPath();
-        JsonUtility.Serialize(_unfinishedUrlsPath, GetUrlQueueSnapshot());
     }
+
+    private readonly Lock _unfinishedUrlsLock = new();
 
     /// <summary>
     ///     Picks which unfinished-URLs snapshot file this run should write to. If an existing saved
@@ -991,10 +1020,10 @@ public partial class NicheImageRipper : IDisposable
     public RejectedUrlsInfo QueueUrls(string userInput)
     {
         userInput = ExpandInput(userInput);
-        var currentCount = UrlQueue.Count;
+        var currentCount = UrlQueueCount;
         var rejectedUrls = new RejectedUrlsInfo(currentCount);
         var failedUrls = QueueUrlsHelper(userInput);
-        if (currentCount != UrlQueue.Count)
+        if (currentCount != UrlQueueCount)
         {
             OnUrlQueueUpdated?.Invoke();
         }
@@ -1067,19 +1096,25 @@ public partial class NicheImageRipper : IDisposable
 
     public virtual void UpdateHistory(RipInfo ripInfo, string url)
     {
-        var duplicate = HistoryDb.GetHistoryEntryByDirectoryName(ripInfo.DirectoryName);
-        if (duplicate is not null)
+        // Held across the check and the insert, so two rips ending at once can't both add the same folder
+        lock (HistoryUpdateLock)
         {
-            Logger.Debug("Duplicate found: {Url}; Updating...", url);
-            HistoryDb.UpdateDateByUrl(url, DateTime.Now);
-        }
-        else
-        {
-            Logger.Debug("Adding to history: {Url}", url);
-            var entry = new HistoryEntry(ripInfo.DirectoryName, url, ripInfo.NumUrls);
-            HistoryDb.InsertHistoryRecord(entry);
+            var duplicate = HistoryDb.GetHistoryEntryByDirectoryName(ripInfo.DirectoryName);
+            if (duplicate is not null)
+            {
+                Logger.Debug("Duplicate found: {Url}; Updating...", url);
+                HistoryDb.UpdateDateByUrl(url, DateTime.Now);
+            }
+            else
+            {
+                Logger.Debug("Adding to history: {Url}", url);
+                var entry = new HistoryEntry(ripInfo.DirectoryName, url, ripInfo.NumUrls);
+                HistoryDb.InsertHistoryRecord(entry);
+            }
         }
     }
+
+    private static readonly Lock HistoryUpdateLock = new();
 
     public void Dispose()
     {
