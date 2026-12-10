@@ -164,7 +164,7 @@ public class LocalRipperClient : IRipperClient
 
     public Task SkipCurrentEntry(CancellationToken cancellationToken = default)
     {
-        return NicheImageRipper.Core.NicheImageRipper.SkipEntry(cancellationToken: cancellationToken);
+        return _ripper.SkipEntry(cancellationToken: cancellationToken);
     }
 
     public void Dispose()

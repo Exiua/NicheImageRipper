@@ -139,7 +139,7 @@ public class HtmlParserOrchestrator : IDisposable
 
         if (!htmlParser.SupportsPartialSaveValue || updatableParser is not null)
         {
-            File.Delete(FileRipper.RipIndexPath); // Not valid when no partial save, or for a freshly planned update
+            RipResumeStore.DeletePosition(url); // Not valid when no partial save, or for a freshly planned update
         }
 
         var updateMode = updatableParser is null ? GalleryUpdateMode.Full : htmlParser.GalleryUpdateMode;

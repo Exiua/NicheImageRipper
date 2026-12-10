@@ -29,9 +29,6 @@ namespace NicheImageRipper.Core.FileDownloading;
 /// </summary>
 public class FileRipper : IDisposable
 {
-    internal const string RipIndexPath = ".ripIndex";
-
-    private const string RipStatePath = "ripState.json";
     private const int MillisecondsInSecond = 1000;
 
     // ReSharper disable once UnusedMember.Local
@@ -308,26 +305,18 @@ public class FileRipper : IDisposable
     }
 
     /// <summary>
-    ///     Determines which index to resume from: a saved <see cref="RipIndexPath"/> for this exact URL if one
-    ///     exists, otherwise the mode-appropriate default (1 for manual generation, 0 otherwise).
+    ///     Determines which index to resume from: the position saved for this URL in <see cref="RipResumeStore"/> if
+    ///     there is one, otherwise the mode-appropriate default (1 for manual generation, 0 otherwise).
     /// </summary>
     private async Task<int> GetStartIndex(CancellationToken cancellationToken = default)
     {
-        var defaultStart = FolderInfo.DownloadMode == DownloadMode.Generate ? 1 : 0;
-
-        if (!File.Exists(RipIndexPath))
+        if (await RipResumeStore.ReadPositionAsync(GivenUrl, cancellationToken) is not { } start)
         {
-            return defaultStart;
-        }
-
-        var (saveUrl, start) = await CacheUtility.ReadRipIndex(RipIndexPath, cancellationToken);
-        if (saveUrl != GivenUrl)
-        {
-            return defaultStart;
+            return FolderInfo.DownloadMode == DownloadMode.Generate ? 1 : 0;
         }
 
         Logger.Information("Resuming from index {StartIndex}", start);
-        File.Delete(RipIndexPath);
+        RipResumeStore.DeletePosition(GivenUrl);
         return start;
     }
 
@@ -489,31 +478,16 @@ public class FileRipper : IDisposable
         Logger.Information("Deleted {Path} for a clean start", target);
     }
 
-    /// <summary>Whether the saved <see cref="RipIndexPath"/> resume position belongs to <paramref name="url"/>.</summary>
+    /// <summary>Whether a resume position or rip state is saved for <paramref name="url"/>.</summary>
     internal static bool HasSavedPosition(string url)
     {
-        try
-        {
-            return File.ReadAllText(RipIndexPath).Split("|")[0] == url;
-        }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return false;
-        }
+        return RipResumeStore.HasPosition(url) || RipResumeStore.HasState(url);
     }
 
-    /// <summary>
-    ///     Deletes the resume position if it's <paramref name="url"/>'s, and the saved download stats and hashes. Those
-    ///     aren't keyed by URL, but are picked up by whichever rip runs next, so they'd be applied to this one anyway.
-    /// </summary>
+    /// <summary>Deletes the resume position and the saved download stats and hashes of <paramref name="url"/>.</summary>
     internal static void ClearSavedState(string url)
     {
-        if (HasSavedPosition(url))
-        {
-            File.Delete(RipIndexPath);
-        }
-
-        File.Delete(RipStatePath);
+        RipResumeStore.Clear(url);
     }
 
     /// <summary>
@@ -593,12 +567,12 @@ public class FileRipper : IDisposable
     private async Task<(DownloadStats DownloadStats, IndexedHashes FilesHashes)> LoadOrCreateRipState(
         int start, CancellationToken cancellationToken = default)
     {
-        if (!File.Exists(RipStatePath))
+        if (!RipResumeStore.HasState(GivenUrl))
         {
             return (new DownloadStats(), new IndexedHashes());
         }
 
-        var state = JsonUtility.Deserialize<RipState>(RipStatePath);
+        var state = RipResumeStore.ReadState(GivenUrl);
         if (state is null)
         {
             Logger.Error("Failed to load rip state");
@@ -623,8 +597,8 @@ public class FileRipper : IDisposable
             FilesHashes = filesHashes.Serialize(),
         };
 
-        JsonUtility.Serialize(RipStatePath, state);
-        Logger.Debug("Saved rip state to {RipStatePath}", RipStatePath);
+        RipResumeStore.SaveState(GivenUrl, state);
+        Logger.Debug("Saved rip state of {Url}", GivenUrl);
     }
 
     /// <summary>
@@ -636,8 +610,7 @@ public class FileRipper : IDisposable
     private async Task FinalizeRip(string fullPath, DownloadStats downloadStats,
                                    CancellationToken cancellationToken = default)
     {
-        File.Delete(RipIndexPath);
-        File.Delete(RipStatePath); // Existence of rip state file indicates incomplete rip
+        RipResumeStore.Clear(GivenUrl); // Existence of rip state indicates incomplete rip
 
         await PostProcessDirectoryLevel(fullPath, cancellationToken);
 
@@ -1043,29 +1016,14 @@ public class FileRipper : IDisposable
     }
 
     /// <summary>
-    ///     Marks the file at the saved <see cref="RipIndexPath"/> position as skipped and advances the position past it.
+    ///     Marks the file at the saved resume position as skipped and advances the position past it.
     /// </summary>
     /// <returns>False if no rip of the currently-parsed URL stopped part way through.</returns>
     private async Task<bool> SkipFailedFile(CancellationToken cancellationToken = default)
     {
         var parsedUrl = _parsedUrl;
-        if (parsedUrl is null || !File.Exists(RipIndexPath))
-        {
-            return false;
-        }
-
-        string savedUrl;
-        int index;
-        try
-        {
-            (savedUrl, index) = await CacheUtility.ReadRipIndex(RipIndexPath, cancellationToken);
-        }
-        catch (FileNotFoundException)
-        {
-            return false; // A retry resumed from it in the meantime
-        }
-
-        if (savedUrl != parsedUrl)
+        // Missing if no rip of it stopped part way, or a retry resumed from it in the meantime
+        if (parsedUrl is null || await RipResumeStore.ReadPositionAsync(parsedUrl, cancellationToken) is not { } index)
         {
             return false;
         }
@@ -1079,7 +1037,7 @@ public class FileRipper : IDisposable
                 fileExistedBefore: true);
         }
 
-        await CacheUtility.SaveRipIndex(RipIndexPath, savedUrl, index + 1, cancellationToken);
+        await RipResumeStore.SavePositionAsync(parsedUrl, index + 1, cancellationToken);
         return true;
     }
 
@@ -1113,17 +1071,16 @@ public class FileRipper : IDisposable
     /// </summary>
     internal Task SaveCurrentRipPosition(CancellationToken cancellationToken = default)
     {
-        return CacheUtility.SaveRipIndex(RipIndexPath, GivenUrl, CurrentIndex, cancellationToken);
+        return RipResumeStore.SavePositionAsync(GivenUrl, CurrentIndex, cancellationToken);
     }
 
     /// <summary>
-    /// Advances the saved rip-index position by one, without needing an active <see cref="FileRipper"/> instance.
+    /// Advances <paramref name="url"/>'s saved resume position by one, without needing an active <see cref="FileRipper"/> instance.
     /// </summary>
-    internal static async Task IncrementCurrentRipPosition(CancellationToken cancellationToken = default)
+    /// <returns>False if no position is saved for it.</returns>
+    internal static Task<bool> IncrementSavedRipPosition(string url, CancellationToken cancellationToken = default)
     {
-        var (url, index) = await CacheUtility.ReadRipIndex(RipIndexPath, cancellationToken);
-        index++;
-        await CacheUtility.SaveRipIndex(RipIndexPath, url, index, cancellationToken);
+        return RipResumeStore.IncrementPositionAsync(url, cancellationToken);
     }
 
     /// <summary>

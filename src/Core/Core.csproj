@@ -30,6 +30,10 @@
     </ItemGroup>
 
     <ItemGroup>
+      <InternalsVisibleTo Include="Core.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
       <Folder Include="SiteParsing\HtmlParsers\" />
       <Folder Include="SiteParsing\VideoCapturers\" />
     </ItemGroup>

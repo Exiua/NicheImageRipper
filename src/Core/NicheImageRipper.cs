@@ -802,9 +802,17 @@ public partial class NicheImageRipper : IDisposable
         }
     }
 
-    public static Task SkipEntry(CancellationToken cancellationToken = default)
+    /// <summary>
+    ///     Moves the saved resume position of <paramref name="url"/> on by one, so the next rip of it skips the entry
+    ///     it stopped at. Defaults to the URL being ripped, then the last rip, then the head of the queue.
+    /// </summary>
+    /// <returns>False if no position is saved for that URL.</returns>
+    public Task<bool> SkipEntry(string? url = null, CancellationToken cancellationToken = default)
     {
-        return FileRipper.IncrementCurrentRipPosition(cancellationToken);
+        url ??= CurrentUrl ?? NullIfEmpty(GetCurrentRipFiles().Url) ?? GetUrlQueueSnapshot().FirstOrDefault();
+        return url is null ? Task.FromResult(false) : FileRipper.IncrementSavedRipPosition(url, cancellationToken);
+
+        static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
     }
 
     public static void ClearCache()
