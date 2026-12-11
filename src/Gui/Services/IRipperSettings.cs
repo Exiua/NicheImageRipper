@@ -17,6 +17,8 @@ public interface IRipperSettings : IAsyncInitialization
     public bool RemoveDuplicates { get; set; }
     public bool RunPostProcessScript { get; set; }
     public int MaxRetries { get; set; }
+    /// <summary>How many URLs rip at once; URLs of the same site never do.</summary>
+    public int MaxConcurrentRips { get; set; }
     public int RetryDelay { get; set; }
     public int MaxBackoffSeconds { get; set; }
     public bool SkipFailedDownloads { get; set; }

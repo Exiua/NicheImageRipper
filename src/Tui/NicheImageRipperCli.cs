@@ -148,6 +148,7 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
         root.Subcommands.Add(BuildRipCommand());
         root.Subcommands.Add(BuildRegenCommand());
         root.Subcommands.Add(BuildRetriesCommand());
+        root.Subcommands.Add(BuildConcurrentCommand());
         root.Subcommands.Add(BuildSaveCommand());
         root.Subcommands.Add(BuildSkipCommand());
         root.Subcommands.Add(BuildTailCommand());
@@ -317,6 +318,7 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
             - clear|c queue: Clear the URL queue.
             - retries [n]: Get or set the maximum number of retries (default: current value).
             - delay [ms]: Get or set the delay between retries in milliseconds (default: current value).
+            - concurrent [n]: Get or set how many URLs rip at once; URLs of the same site never do (default: current value).
             - skip [index]: Skip a URL at a specific index in the queue (default: first URL).
             - debug: Enable debug mode for the HTML parser.
             - save: Save the current state and data.
@@ -469,6 +471,34 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
 
             MaxRetries = count.Value + 1;
             TuiOutput.Write($"Max retries set to {MaxRetries}");
+        });
+        return cmd;
+    }
+
+    private static Command BuildConcurrentCommand()
+    {
+        var countArg = new Argument<int?>("count") { Arity = ArgumentArity.ZeroOrOne };
+        var cmd = new Command("concurrent", "Get or set how many URLs rip at once (never two of the same site)")
+        {
+            countArg,
+        };
+        cmd.SetAction(parseResult =>
+        {
+            var count = parseResult.GetValue(countArg);
+            if (count is null)
+            {
+                TuiOutput.Write($"Concurrent rips: {MaxConcurrentRips}");
+                return;
+            }
+
+            if (count < 1)
+            {
+                TuiOutput.Write("Concurrent rips must be at least 1");
+                return;
+            }
+
+            MaxConcurrentRips = count.Value;
+            TuiOutput.Write($"Concurrent rips set to {count} (takes effect the next time ripping starts)");
         });
         return cmd;
     }

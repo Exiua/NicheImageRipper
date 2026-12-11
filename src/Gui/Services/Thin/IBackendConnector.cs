@@ -21,12 +21,14 @@ public interface IBackendConnector : IAsyncInitialization
     event Action<LogEntryModel>? LogReceived;
     public event Action? QueueUpdated;
     public event Action<int, int>? ProgressChanged;
+    public event Action<string, int, int>? RipProgressChanged;
     public event Action<string>? UnknownEventReceived;
 
     public Task<string[]> GetQueueSnapshotAsync(CancellationToken cancellationToken = default);
     public Task<int> GetQueueCountAsync(CancellationToken cancellationToken = default);
     public Task<string?> GetCurrentUrlAsync(CancellationToken cancellationToken = default);
-    public Task<CurrentRipFiles> GetCurrentRipFilesAsync(CancellationToken cancellationToken = default);
+    public Task<ActiveRipsResponse> GetActiveRipsAsync(CancellationToken cancellationToken = default);
+    public Task<CurrentRipFiles> GetCurrentRipFilesAsync(string? url = null, CancellationToken cancellationToken = default);
 
     public Task<RejectedUrlsInfo> QueueUrlsAsync(
         string urls,
@@ -42,7 +44,7 @@ public interface IBackendConnector : IAsyncInitialization
     public Task<bool> RipAsync(CancellationToken cancellationToken = default);
     public Task<bool> PauseAsync(CancellationToken cancellationToken = default);
     public Task<bool> ResumeAsync(CancellationToken cancellationToken = default);
-    public Task<bool> SkipCurrentFileAsync(CancellationToken cancellationToken = default);
+    public Task<bool> SkipCurrentFileAsync(string? url = null, CancellationToken cancellationToken = default);
     public Task<bool> GetPausedStateAsync(CancellationToken cancellationToken = default);
     public Task<bool> GetIsRippingStateAsync(CancellationToken cancellationToken = default);
 

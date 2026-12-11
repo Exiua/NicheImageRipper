@@ -113,7 +113,7 @@
                 <PathIcon x:Name="PlayPauseButtonIcon" Width="14" Height="14" Data="{StaticResource PauseButtonIcon}" />
             </Button>
             <Button Grid.Column="4" Margin="8,0,0,0" Height="34" Command="{Binding SkipCurrentFileCommand}"
-                    ToolTip.Tip="Skip the file currently downloading, or the one a failed download stopped at (leaves an empty &lt;filename&gt;.skip in its place)">
+                    ToolTip.Tip="Skip the file currently downloading (in the first rip, when several are running), or the one a failed download stopped at (leaves an empty &lt;filename&gt;.skip in its place)">
                 <PathIcon Width="14" Height="14" Data="{StaticResource SkipFileButtonIcon}" />
             </Button>
             <Button Grid.Column="5" Margin="8,0,0,0" Height="34" Content="{Binding ConnectButtonDisplay}"
@@ -142,19 +142,34 @@
                             CornerRadius="6" BorderThickness="1"
                             BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}"
                             Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}">
-                        <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Now ripping" FontWeight="SemiBold" />
-                            <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="10">
-                                <TextBlock Classes="status" Text="{Binding ProgressText}" VerticalAlignment="Center" />
-                                <Button Command="{Binding ViewCurrentRipFilesCommand}" Padding="8,2" FontSize="12"
-                                        ToolTip.Tip="View every file this rip will download">View files…</Button>
-                            </StackPanel>
-                            <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,4,0,8"
-                                       Text="{Binding CurrentUrl}" ToolTip.Tip="{Binding CurrentUrl}"
-                                       FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="13"
-                                       TextTrimming="CharacterEllipsis" Opacity="0.8" />
-                            <ProgressBar Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Minimum="0" Maximum="100"
-                                         Value="{Binding ProgressPercent}" IsIndeterminate="{Binding IsProgressIndeterminate}" />
+                        <Grid RowDefinitions="Auto,Auto">
+                            <TextBlock Grid.Row="0" Text="{Binding ActiveRipsHeader}" FontWeight="SemiBold" />
+                            <!-- One entry per URL being ripped; several when sites rip at once (Concurrent rips) -->
+                            <ScrollViewer Grid.Row="1" MaxHeight="260" HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl ItemsSource="{Binding ActiveRips}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:ActiveRipViewModel">
+                                            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" Margin="0,6,0,4">
+                                                <TextBlock Grid.Row="0" Grid.Column="0" Margin="0,0,10,6" VerticalAlignment="Center"
+                                                           Text="{Binding Url}" ToolTip.Tip="{Binding Url}"
+                                                           FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="13"
+                                                           TextTrimming="CharacterEllipsis" Opacity="0.8" />
+                                                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="10"
+                                                            Margin="0,0,0,6">
+                                                    <TextBlock Classes="status" Text="{Binding ProgressText}" VerticalAlignment="Center" />
+                                                    <Button Command="{Binding SkipFileCommand}" Padding="8,2" FontSize="12"
+                                                            ToolTip.Tip="Skip the file this rip is downloading (leaves an empty &lt;filename&gt;.skip in its place)">Skip file</Button>
+                                                    <Button Command="{Binding ViewFilesCommand}" Padding="8,2" FontSize="12"
+                                                            ToolTip.Tip="View every file this rip will download">View files…</Button>
+                                                </StackPanel>
+                                                <ProgressBar Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Minimum="0" Maximum="100"
+                                                             Value="{Binding ProgressPercent}"
+                                                             IsIndeterminate="{Binding IsProgressIndeterminate}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
                         </Grid>
                     </Border>
                     <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
@@ -249,7 +264,7 @@
                                    Text="Scrolled up: new lines appear when you scroll to the bottom" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                             <Button Command="{Binding ViewCurrentRipFilesCommand}"
-                                    ToolTip.Tip="View every file the current rip will download">View files…</Button>
+                                    ToolTip.Tip="View every file the current rip (the first, when several are running) will download">View files…</Button>
                             <Button Command="{Binding ClearLogCommand}">Clear</Button>
                         </StackPanel>
                     </Grid>
@@ -311,7 +326,7 @@
                         <ScrollViewer>
                             <StackPanel MaxWidth="640" HorizontalAlignment="Left">
                                 <TextBlock Classes="section" Text="Downloading" />
-                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
                                     <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="Save location" />
                                     <TextBlock Grid.Row="0" Grid.Column="1" Classes="value" Text="{Binding SavePath}"
                                                TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SavePath}" />
@@ -326,24 +341,29 @@
                                     <TextBox Grid.Row="3" Grid.Column="1" Classes="value" Width="120" HorizontalAlignment="Left"
                                              x:Name="MaxRetriesTextBox" Text="{Binding MaxRetriesDisplay}"
                                              LostFocus="ValidateNumericValue" ToolTip.Tip="Total attempts per URL (minimum 1)" />
-                                    <TextBlock Grid.Row="4" Grid.Column="0" Classes="label" Text="Retry delay (ms)" />
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Classes="label" Text="Concurrent rips" />
                                     <TextBox Grid.Row="4" Grid.Column="1" Classes="value" Width="120" HorizontalAlignment="Left"
-                                             x:Name="RetryDelayTextBox" Text="{Binding RetryDelayDisplay}" LostFocus="ValidateNumericValue" />
-                                    <TextBlock Grid.Row="5" Grid.Column="0" Classes="label" Text="Max backoff (s)" />
+                                             x:Name="MaxConcurrentRipsTextBox" Text="{Binding MaxConcurrentRipsDisplay}"
+                                             LostFocus="ValidateNumericValue"
+                                             ToolTip.Tip="How many URLs rip at once (minimum 1). URLs of the same site never rip at the same time, and each rip runs its own browser. Takes effect the next time ripping starts" />
+                                    <TextBlock Grid.Row="5" Grid.Column="0" Classes="label" Text="Retry delay (ms)" />
                                     <TextBox Grid.Row="5" Grid.Column="1" Classes="value" Width="120" HorizontalAlignment="Left"
+                                             x:Name="RetryDelayTextBox" Text="{Binding RetryDelayDisplay}" LostFocus="ValidateNumericValue" />
+                                    <TextBlock Grid.Row="6" Grid.Column="0" Classes="label" Text="Max backoff (s)" />
+                                    <TextBox Grid.Row="6" Grid.Column="1" Classes="value" Width="120" HorizontalAlignment="Left"
                                              x:Name="MaxBackoffTextBox" Text="{Binding MaxBackoffDisplay}" LostFocus="ValidateNumericValue"
                                              ToolTip.Tip="Longest a site is slowed down after it says too many requests (HTTP 429); 0 turns backoff off. Sites can override this under Sites" />
-                                    <TextBlock Grid.Row="6" Grid.Column="0" Classes="label" Text="Skip failed downloads" />
-                                    <ToggleSwitch Grid.Row="6" Grid.Column="1" Classes="value" IsChecked="{Binding SkipFailedDownloads}" />
-                                    <TextBlock Grid.Row="7" Grid.Column="0" Classes="label" Text="Skip rules" />
-                                    <TextBlock Grid.Row="7" Grid.Column="1" Classes="value"
+                                    <TextBlock Grid.Row="7" Grid.Column="0" Classes="label" Text="Skip failed downloads" />
+                                    <ToggleSwitch Grid.Row="7" Grid.Column="1" Classes="value" IsChecked="{Binding SkipFailedDownloads}" />
+                                    <TextBlock Grid.Row="8" Grid.Column="0" Classes="label" Text="Skip rules" />
+                                    <TextBlock Grid.Row="8" Grid.Column="1" Classes="value"
                                                Text="{Binding SkipRuleCount, StringFormat='{}{0} rule(s)'}"
                                                ToolTip.Tip="Skip downloads that fail with matching HTTP errors (e.g. URL contains x and status is 403) instead of retrying them" />
-                                    <Button Grid.Row="7" Grid.Column="2" Classes="value" Margin="8,6,0,6" Command="{Binding EditSkipRulesCommand}">Edit…</Button>
-                                    <TextBlock Grid.Row="8" Grid.Column="0" Classes="label" Text="Remove duplicate files" />
-                                    <ToggleSwitch Grid.Row="8" Grid.Column="1" Classes="value" IsChecked="{Binding RemoveDuplicates}" />
-                                    <TextBlock Grid.Row="9" Grid.Column="0" Classes="label" Text="Run post-process script" />
-                                    <ToggleSwitch Grid.Row="9" Grid.Column="1" Classes="value" IsChecked="{Binding RunPostProcessScript}"
+                                    <Button Grid.Row="8" Grid.Column="2" Classes="value" Margin="8,6,0,6" Command="{Binding EditSkipRulesCommand}">Edit…</Button>
+                                    <TextBlock Grid.Row="9" Grid.Column="0" Classes="label" Text="Remove duplicate files" />
+                                    <ToggleSwitch Grid.Row="9" Grid.Column="1" Classes="value" IsChecked="{Binding RemoveDuplicates}" />
+                                    <TextBlock Grid.Row="10" Grid.Column="0" Classes="label" Text="Run post-process script" />
+                                    <ToggleSwitch Grid.Row="10" Grid.Column="1" Classes="value" IsChecked="{Binding RunPostProcessScript}"
                                                   ToolTip.Tip="Runs each site's post-process script (set under Sites) after a rip completes" />
                                 </Grid>
                             </StackPanel>

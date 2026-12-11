@@ -43,6 +43,7 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
     public event Action<LogEntryModel>? LogReceived;
     public event Action? QueueUpdated;
     public event Action<int, int>? ProgressChanged;
+    public event Action<string, int, int>? RipProgressChanged;
     public event Action<string>? UnknownEventReceived;
     static BackendConnector()
     {
@@ -142,10 +143,19 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
         return response.Url;
     }
 
-    public Task<CurrentRipFiles> GetCurrentRipFilesAsync(CancellationToken cancellationToken = default)
+    public Task<ActiveRipsResponse> GetActiveRipsAsync(CancellationToken cancellationToken = default)
     {
-        return SendAsync<CurrentRipFiles>(HttpMethod.Get, "api/queue/current/files", cancellationToken);
+        return SendAsync<ActiveRipsResponse>(HttpMethod.Get, "api/queue/active", cancellationToken);
     }
+
+    public Task<CurrentRipFiles> GetCurrentRipFilesAsync(string? url = null, CancellationToken cancellationToken = default)
+    {
+        return SendAsync<CurrentRipFiles>(HttpMethod.Get, WithUrl("api/queue/current/files", url), cancellationToken);
+    }
+
+    /// <summary><paramref name="path"/> with a <c>url</c> query parameter picking a rip, if one is given.</summary>
+    private static string WithUrl(string path, string? url) =>
+        url is null ? path : $"{path}?url={Uri.EscapeDataString(url)}";
 
     public async Task DequeueUrlsAsync(string[] urls, CancellationToken cancellationToken = default)
     {
@@ -182,9 +192,9 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
         return SendAsync<bool>(HttpMethod.Post, "api/state/resume", cancellationToken);
     }
 
-    public Task<bool> SkipCurrentFileAsync(CancellationToken cancellationToken = default)
+    public Task<bool> SkipCurrentFileAsync(string? url = null, CancellationToken cancellationToken = default)
     {
-        return SendAsync<bool>(HttpMethod.Post, "api/state/skip-file", cancellationToken);
+        return SendAsync<bool>(HttpMethod.Post, WithUrl("api/state/skip-file", url), cancellationToken);
     }
 
     public Task<bool> GetPausedStateAsync(CancellationToken cancellationToken = default)
@@ -384,9 +394,19 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
                         break;
                     }
 
-                    // Per-rip progress isn't shown yet; ProgressChange carries the total across rips
-                    case WsEventType.LogLevelChanged:
                     case WsEventType.RipProgressChange:
+                    {
+                        var ripProgressEvent = envelope.Payload.Deserialize<RipProgressChangedEvent>();
+                        if (ripProgressEvent is not null)
+                        {
+                            RipProgressChanged?.Invoke(ripProgressEvent.Url, ripProgressEvent.Current,
+                                ripProgressEvent.Total);
+                        }
+
+                        break;
+                    }
+
+                    case WsEventType.LogLevelChanged:
                     {
                         break;
                     }

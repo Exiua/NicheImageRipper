@@ -72,6 +72,13 @@ public class ThinRipperSettings : IRipperSettings
         set => Set(_config.MaxRetries, value, v => _config.MaxRetries = v, v => new Config { MaxRetries = v });
     }
 
+    public int MaxConcurrentRips
+    {
+        get => _config.MaxConcurrentRips;
+        set => Set(_config.MaxConcurrentRips, value, v => _config.MaxConcurrentRips = v,
+            v => new Config { MaxConcurrentRips = v });
+    }
+
     public int RetryDelay
     {
         get => _config.RetryDelay;

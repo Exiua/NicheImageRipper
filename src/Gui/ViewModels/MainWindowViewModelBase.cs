@@ -54,26 +54,27 @@ public abstract class MainWindowViewModelBase : ViewModelBase
 
     public bool HasQueuedUrls => QueueCount > 0;
 
+    /// <summary>The URL being ripped that started first, or null when idle.</summary>
     public string? CurrentUrl
     {
         get;
         private set
         {
-            var startedNewUrl = value is not null && value != field;
             this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(HasCurrentUrl));
-            if (startedNewUrl)
-            {
-                // Progress events belong to the previous URL until the new rip reports its own
-                ProgressCurrent = 0;
-                ProgressTotal = 0;
-            }
-
-            UpdateProgressDisplay();
         }
     }
 
     public bool HasCurrentUrl => CurrentUrl is not null;
+
+    /// <summary>Every URL being ripped, in the order they started.</summary>
+    public ObservableCollection<ActiveRipViewModel> ActiveRips { get; } = [];
+
+    public string ActiveRipsHeader
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    } = "Now ripping";
 
     public bool HasSelectedUrls
     {
@@ -215,6 +216,12 @@ public abstract class MainWindowViewModelBase : ViewModelBase
     }
 
     public string MaxRetriesDisplay
+    {
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
+    public string MaxConcurrentRipsDisplay
     {
         get;
         set => this.RaiseAndSetIfChanged(ref field, value);
@@ -461,6 +468,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
 
         RipperSettings = ripperSettings;
         MaxRetriesDisplay = "";
+        MaxConcurrentRipsDisplay = "";
         RetryDelayDisplay = "";
         MaxBackoffDisplay = "";
         RefreshSettings();
@@ -497,8 +505,9 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         ReRipUrlCommand = ReactiveCommand.CreateFromTask<string>(Rerip);
         ConnectCommand = ReactiveCommand.CreateFromTask<CancellationToken>(ToggleStateToRemote);
         SkipCurrentEntryCommand = ReactiveCommand.CreateFromTask<CancellationToken>(RipperClient.SkipCurrentEntry);
-        SkipCurrentFileCommand = ReactiveCommand.CreateFromTask<CancellationToken>(SkipCurrentFile);
-        ViewCurrentRipFilesCommand = ReactiveCommand.CreateFromTask<CancellationToken>(ViewCurrentRipFiles);
+        SkipCurrentFileCommand = ReactiveCommand.CreateFromTask<CancellationToken>(ct => SkipCurrentFile(null, ct));
+        ViewCurrentRipFilesCommand =
+            ReactiveCommand.CreateFromTask<CancellationToken>(ct => ViewCurrentRipFiles(null, ct));
         EditSiteConfigsCommand = ReactiveCommand.CreateFromTask<CancellationToken>(EditSiteConfigs);
         EditSkipRulesCommand = ReactiveCommand.CreateFromTask(EditSkipRules);
         CheckForUpdatesCommand = ReactiveCommand.CreateFromTask<CancellationToken>(CheckForUpdates);
@@ -506,7 +515,8 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         History = new ObservableCollection<HistoryEntry>([]);
 
         RipperClient.OnUrlQueueUpdated += OnUrlQueueUpdated;
-        RipperClient.OnProgressChanged += OnProgressChanged;
+        // Overall progress is summed from each rip's, so it always matches the cards
+        RipperClient.OnRipProgressChanged += OnRipProgressChanged;
         RipperClient.OnRipStopped += OnRipStopped;
     }
 
@@ -560,6 +570,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
             GalleryUpdateMode = RipperSettings.GalleryUpdateMode;
             SubParserOverrides = RipperSettings.SubParserOverrides;
             MaxRetriesDisplay = RipperSettings.MaxRetries.ToString();
+            MaxConcurrentRipsDisplay = RipperSettings.MaxConcurrentRips.ToString();
             RetryDelayDisplay = RipperSettings.RetryDelay.ToString();
             MaxBackoffDisplay = RipperSettings.MaxBackoffSeconds.ToString();
             FlareSolverrUri = RipperSettings.FlareSolverrUri;
@@ -675,7 +686,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         {
             UrlQueue.Clear();
             QueueCount = 0;
-            CurrentUrl = null;
+            SyncActiveRips([]);
         });
     }
 
@@ -714,9 +725,13 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         }
 
         var message = $"Remove all {urls.Count} URL(s) from the queue?";
-        if (CurrentUrl is not null)
+        if (ActiveRips.Count == 1)
         {
             message += "\nThe URL currently being ripped will finish, but won't be retried.";
+        }
+        else if (ActiveRips.Count > 1)
+        {
+            message += $"\nThe {ActiveRips.Count} URLs currently being ripped will finish, but won't be retried.";
         }
 
         var confirmation = await ShowConfirmationDialog.Handle(new ConfirmationViewModel { Message = message });
@@ -738,9 +753,14 @@ public abstract class MainWindowViewModelBase : ViewModelBase
 
         var message = $"Save {count} URL(s) to a file and clear the queue?\n" +
                       "Use Load unfinished… to pick them up again later.";
-        if (CurrentUrl is not null)
+        if (ActiveRips.Count == 1)
         {
             message += "\nThe URL currently being ripped will finish, and is included in the file in case it doesn't.";
+        }
+        else if (ActiveRips.Count > 1)
+        {
+            message += $"\nThe {ActiveRips.Count} URLs currently being ripped will finish, and are included in the " +
+                       "file in case they don't.";
         }
 
         var confirmation = await ShowConfirmationDialog.Handle(new ConfirmationViewModel { Message = message });
@@ -967,11 +987,11 @@ public abstract class MainWindowViewModelBase : ViewModelBase
             try
             {
                 var queue = (await RipperClient.GetUrlQueue()).ToList();
-                var currentUrl = await RipperClient.GetCurrentUrl();
+                var activeRips = await RipperClient.GetActiveRips();
                 // Sync in place so the user's selection and scroll position survive queue changes mid-rip
                 UrlQueue.SyncTo(queue);
                 QueueCount = queue.Count;
-                CurrentUrl = currentUrl;
+                SyncActiveRips(activeRips);
             }
             catch (Exception e)
             {
@@ -980,16 +1000,69 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         });
     }
 
-    private void OnProgressChanged(int current, int total)
+    /// <summary>
+    ///     Makes <see cref="ActiveRips"/> match <paramref name="rips"/>: cards of finished rips go, new ones are added,
+    ///     and the rest keep their place and take the latest progress.
+    /// </summary>
+    private void SyncActiveRips(IReadOnlyList<ActiveRipInfo> rips)
+    {
+        var urls = rips.Select(r => r.Url).ToHashSet();
+        for (var i = ActiveRips.Count - 1; i >= 0; i--)
+        {
+            if (!urls.Contains(ActiveRips[i].Url))
+            {
+                ActiveRips.RemoveAt(i);
+            }
+        }
+
+        foreach (var rip in rips)
+        {
+            var card = FindActiveRip(rip.Url) ?? AddActiveRip(rip.Url);
+            card.SetProgress(rip.Current, rip.Total);
+        }
+
+        CurrentUrl = ActiveRips.Count == 0 ? null : ActiveRips[0].Url;
+        ActiveRipsHeader = ActiveRips.Count > 1 ? $"Now ripping ({ActiveRips.Count})" : "Now ripping";
+        OnOverallProgressChanged();
+    }
+
+    private ActiveRipViewModel? FindActiveRip(string url) => ActiveRips.FirstOrDefault(r => r.Url == url);
+
+    private ActiveRipViewModel AddActiveRip(string url)
+    {
+        var card = new ActiveRipViewModel(url, SkipCurrentFile, ViewCurrentRipFiles);
+        ActiveRips.Add(card);
+        return card;
+    }
+
+    private void OnRipProgressChanged(string url, int current, int total)
     {
         Dispatcher.UIThread.Post(() =>
         {
-            ProgressCurrent = (ulong)Math.Max(current, 0);
-            ProgressTotal = (ulong)Math.Max(total, 0);
-            UpdateProgressDisplay();
-            // Raised on the UI thread: the taskbar COM object is apartment-threaded and was created there
-            ProgressChanged?.Invoke(current, total);
+            // A rip's first progress can arrive before the queue update that lists it
+            var card = FindActiveRip(url);
+            if (card is null)
+            {
+                card = AddActiveRip(url);
+                CurrentUrl ??= url;
+                ActiveRipsHeader = ActiveRips.Count > 1 ? $"Now ripping ({ActiveRips.Count})" : "Now ripping";
+            }
+
+            card.SetProgress(current, total);
+            OnOverallProgressChanged();
         });
+    }
+
+    /// <summary>Sums every rip into the overall progress shown in the strip, status bar and taskbar.</summary>
+    private void OnOverallProgressChanged()
+    {
+        var current = ActiveRips.Sum(r => r.ProgressCurrent);
+        var total = ActiveRips.Sum(r => r.ProgressTotal);
+        ProgressCurrent = (ulong)current;
+        ProgressTotal = (ulong)total;
+        UpdateProgressDisplay();
+        // Raised on the UI thread: the taskbar COM object is apartment-threaded and was created there
+        ProgressChanged?.Invoke(current, total);
     }
 
     private void OnRipStopped(RipStopReason reason)
@@ -1149,6 +1222,16 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         MaxRetriesDisplay = RipperSettings.MaxRetries.ToString();
     }
 
+    public void SetMaxConcurrentRips(int maxConcurrentRips)
+    {
+        if (maxConcurrentRips >= 1)
+        {
+            RipperSettings.MaxConcurrentRips = maxConcurrentRips;
+        }
+
+        MaxConcurrentRipsDisplay = RipperSettings.MaxConcurrentRips.ToString();
+    }
+
     public void SetRetryDelay(int retryDelay)
     {
         if (retryDelay >= 0)
@@ -1183,20 +1266,22 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         return stateChanged;
     }
 
-    private async Task SkipCurrentFile(CancellationToken cancellationToken = default)
+    /// <param name="url">The rip to skip a file in; null for the one that started first.</param>
+    private async Task SkipCurrentFile(string? url, CancellationToken cancellationToken = default)
     {
-        if (!await RipperClient.SkipCurrentFile(cancellationToken))
+        if (!await RipperClient.SkipCurrentFile(url, cancellationToken))
         {
             Notify("No file to skip", "Skip File");
         }
     }
 
-    private async Task ViewCurrentRipFiles(CancellationToken cancellationToken = default)
+    /// <param name="url">The rip whose files to show; null for the one that started first.</param>
+    private async Task ViewCurrentRipFiles(string? url, CancellationToken cancellationToken = default)
     {
         CurrentRipFiles files;
         try
         {
-            files = await RipperClient.GetCurrentRipFiles(cancellationToken);
+            files = await RipperClient.GetCurrentRipFiles(url, cancellationToken);
         }
         catch (Exception e)
         {
@@ -1205,7 +1290,8 @@ public abstract class MainWindowViewModelBase : ViewModelBase
             return;
         }
 
-        await ShowCurrentRipFilesDialog.Handle(new CurrentRipFilesViewModel(files, RipperClient.GetCurrentRipFiles));
+        await ShowCurrentRipFilesDialog.Handle(new CurrentRipFilesViewModel(files,
+            ct => RipperClient.GetCurrentRipFiles(url, ct)));
     }
 
     private void ClearProgressState()

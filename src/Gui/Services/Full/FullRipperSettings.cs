@@ -57,6 +57,12 @@ public class FullRipperSettings : IRipperSettings
         set => Config.MaxRetries = value;
     }
 
+    public int MaxConcurrentRips
+    {
+        get => Config.MaxConcurrentRips;
+        set => Config.MaxConcurrentRips = value;
+    }
+
     public int RetryDelay
     {
         get => Config.RetryDelay;

@@ -21,6 +21,7 @@ public class RemoteRipperClient : IRipperClient
 
     public event Action? OnUrlQueueUpdated;
     public event Action<int, int>? OnProgressChanged;
+    public event Action<string, int, int>? OnRipProgressChanged;
 #pragma warning disable CS0067 // Never raised: the backend reports early stops in the log stream
     public event Action<RipStopReason>? OnRipStopped;
 #pragma warning restore CS0067
@@ -32,6 +33,8 @@ public class RemoteRipperClient : IRipperClient
         _backendConnector = backendConnector;
         _backendConnector.QueueUpdated += () => OnUrlQueueUpdated?.Invoke();
         _backendConnector.ProgressChanged += (current, total) => OnProgressChanged?.Invoke(current, total);
+        _backendConnector.RipProgressChanged +=
+            (url, current, total) => OnRipProgressChanged?.Invoke(url, current, total);
         _backendConnector.LogReceived += GuiLogBridge.Publish; 
     }
     
@@ -50,9 +53,9 @@ public class RemoteRipperClient : IRipperClient
         return _backendConnector.PauseAsync(cancellationToken);
     }
 
-    public Task<bool> SkipCurrentFile(CancellationToken cancellationToken = default)
+    public Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default)
     {
-        return _backendConnector.SkipCurrentFileAsync(cancellationToken);
+        return _backendConnector.SkipCurrentFileAsync(url, cancellationToken);
     }
 
     public async Task<IEnumerable<string>> GetUrlQueue(CancellationToken cancellationToken = default)
@@ -71,9 +74,15 @@ public class RemoteRipperClient : IRipperClient
         return _backendConnector.GetCurrentUrlAsync(cancellationToken);
     }
 
-    public Task<CurrentRipFiles> GetCurrentRipFiles(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ActiveRipInfo>> GetActiveRips(CancellationToken cancellationToken = default)
     {
-        return _backendConnector.GetCurrentRipFilesAsync(cancellationToken);
+        var response = await _backendConnector.GetActiveRipsAsync(cancellationToken);
+        return response.Rips.Select(r => new ActiveRipInfo(r.Url, r.Current, r.Total)).ToList();
+    }
+
+    public Task<CurrentRipFiles> GetCurrentRipFiles(string? url = null, CancellationToken cancellationToken = default)
+    {
+        return _backendConnector.GetCurrentRipFilesAsync(url, cancellationToken);
     }
 
     public Task<RejectedUrlsInfo> QueueUrls(string url, CancellationToken cancellationToken = default)

@@ -22,6 +22,7 @@ public class LocalRipperClient : IRipperClient
     private bool _disposed;
     public event Action? OnUrlQueueUpdated;
     public event Action<int, int>? OnProgressChanged;
+    public event Action<string, int, int>? OnRipProgressChanged;
     public event Action<RipStopReason>? OnRipStopped;
 
     static LocalRipperClient()
@@ -41,6 +42,7 @@ public class LocalRipperClient : IRipperClient
         _ripper = new NicheImageRipper.Core.NicheImageRipper();
         _ripper.OnUrlQueueUpdated += () => OnUrlQueueUpdated?.Invoke();
         _ripper.OnProgressChanged += (downloaded, total) => OnProgressChanged?.Invoke(downloaded, total);
+        _ripper.OnRipProgressChanged += (url, downloaded, total) => OnRipProgressChanged?.Invoke(url, downloaded, total);
     }
 
     public async Task<bool> Rip(CancellationToken cancellationToken = default)
@@ -64,9 +66,9 @@ public class LocalRipperClient : IRipperClient
         return Task.FromResult(_ripper.Pause());
     }
 
-    public Task<bool> SkipCurrentFile(CancellationToken cancellationToken = default)
+    public Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default)
     {
-        return _ripper.SkipCurrentFile(cancellationToken);
+        return _ripper.SkipCurrentFile(url, cancellationToken);
     }
 
     public Task<IEnumerable<string>> GetUrlQueue(CancellationToken cancellationToken = default)
@@ -84,9 +86,14 @@ public class LocalRipperClient : IRipperClient
         return Task.FromResult(_ripper.CurrentUrl);
     }
 
-    public Task<CurrentRipFiles> GetCurrentRipFiles(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<ActiveRipInfo>> GetActiveRips(CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(_ripper.GetCurrentRipFiles());
+        return Task.FromResult<IReadOnlyList<ActiveRipInfo>>(_ripper.GetActiveRips());
+    }
+
+    public Task<CurrentRipFiles> GetCurrentRipFiles(string? url = null, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(_ripper.GetCurrentRipFiles(url));
     }
 
     public Task<RejectedUrlsInfo> QueueUrls(string url, CancellationToken cancellationToken = default)

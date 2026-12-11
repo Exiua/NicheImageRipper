@@ -356,6 +356,9 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
             case "MaxRetriesTextBox":
                 ViewModel!.SetMaxRetries(value);
                 break;
+            case "MaxConcurrentRipsTextBox":
+                ViewModel!.SetMaxConcurrentRips(value);
+                break;
             case "RetryDelayTextBox":
                 ViewModel!.SetRetryDelay(value);
                 break;

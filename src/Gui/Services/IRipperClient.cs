@@ -12,7 +12,11 @@ namespace NicheImageRipper.Gui.Services;
 public interface IRipperClient : IAsyncInitialization, IDisposable
 {
     public event Action? OnUrlQueueUpdated;
+    /// <summary>Progress summed over every rip in progress.</summary>
     public event Action<int, int>? OnProgressChanged;
+
+    /// <summary>Progress of one rip: its URL, files done, and files to download.</summary>
+    public event Action<string, int, int>? OnRipProgressChanged;
 
     /// <summary>
     ///     Raised when ripping stops before the queue is finished (e.g. the disk is full). The thin client doesn't
@@ -26,17 +30,23 @@ public interface IRipperClient : IAsyncInitialization, IDisposable
     public Task<bool> Resume(CancellationToken cancellationToken = default);
     public Task<bool> Pause(CancellationToken cancellationToken = default);
     /// <summary>
-    ///     Skips the file currently downloading, or the one a failed download stopped the rip at, leaving an empty
-    ///     <c>&lt;filename&gt;.skip</c> marker.
+    ///     Skips the file currently downloading in <paramref name="url"/>'s rip, or the one a failed download stopped
+    ///     the last rip at, leaving an empty <c>&lt;filename&gt;.skip</c> marker. Defaults to the rip that started
+    ///     first.
     /// </summary>
     /// <returns>True if there was a file to skip.</returns>
-    public Task<bool> SkipCurrentFile(CancellationToken cancellationToken = default);
+    public Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default);
     public Task<IEnumerable<string>> GetUrlQueue(CancellationToken cancellationToken = default);
     public Task<int> GetUrlQueueCount(CancellationToken cancellationToken = default);
-    /// <returns>URL currently being ripped, or null when idle</returns>
+    /// <returns>URL being ripped (the one that started first when several are), or null when idle</returns>
     public Task<string?> GetCurrentUrl(CancellationToken cancellationToken = default);
-    /// <returns>The files the URL being ripped will download, or those of the last rip if it errored or was interrupted</returns>
-    public Task<CurrentRipFiles> GetCurrentRipFiles(CancellationToken cancellationToken = default);
+    /// <returns>The URLs being ripped with their progress, in the order they started</returns>
+    public Task<IReadOnlyList<ActiveRipInfo>> GetActiveRips(CancellationToken cancellationToken = default);
+    /// <returns>
+    ///     The files <paramref name="url"/>'s rip will download, or those of the last rip if it errored or was
+    ///     interrupted. Defaults to the rip that started first.
+    /// </returns>
+    public Task<CurrentRipFiles> GetCurrentRipFiles(string? url = null, CancellationToken cancellationToken = default);
     public Task<RejectedUrlsInfo> QueueUrls(string url, CancellationToken cancellationToken = default);
     public Task DequeueUrls(IEnumerable<string> url, CancellationToken cancellationToken = default);
     public Task ForceQueueUrl(string url, CancellationToken cancellationToken = default);
