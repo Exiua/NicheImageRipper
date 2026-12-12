@@ -189,7 +189,7 @@ internal static class RipResumeStore
             _migrated = true;
             try
             {
-                MigrateLegacyFiles();
+                MigrateLegacyFiles(LegacyPositionPath, LegacyStatePath);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -198,37 +198,39 @@ internal static class RipResumeStore
         }
     }
 
-    private static void MigrateLegacyFiles()
+    /// <summary>Moves a legacy position file and state file over to the URL the position names.</summary>
+    /// <remarks>Internal so tests can migrate files of their own rather than the working directory's.</remarks>
+    internal static void MigrateLegacyFiles(string positionPath, string statePath)
     {
         string? url = null;
-        if (File.Exists(LegacyPositionPath))
+        if (File.Exists(positionPath))
         {
-            var contents = File.ReadAllText(LegacyPositionPath);
+            var contents = File.ReadAllText(positionPath);
             var separator = contents.LastIndexOf('|');
             if (separator > 0)
             {
                 url = contents[..separator];
-                File.Move(LegacyPositionPath, PositionPathForWrite(url), overwrite: false);
+                File.Move(positionPath, PositionPathForWrite(url), overwrite: false);
                 Logger.Information("Moved the saved resume position of {Url:l} to {Directory}", url, Directory);
             }
             else
             {
-                File.Delete(LegacyPositionPath);
+                File.Delete(positionPath);
             }
         }
 
-        if (!File.Exists(LegacyStatePath))
+        if (!File.Exists(statePath))
         {
             return;
         }
 
         if (url is not null)
         {
-            File.Move(LegacyStatePath, StatePathForWrite(url), overwrite: false);
+            File.Move(statePath, StatePathForWrite(url), overwrite: false);
         }
         else
         {
-            File.Delete(LegacyStatePath);
+            File.Delete(statePath);
         }
     }
 }

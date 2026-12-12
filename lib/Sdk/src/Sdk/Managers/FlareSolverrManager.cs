@@ -11,11 +11,20 @@ namespace NicheImageRipper.Sdk.Managers;
 ///     rips: only one caller creates the session, and deleting it while another caller's request is using it only
 ///     retires it, so it's deleted once that request finishes and the next request gets a new session.
 /// </summary>
-public class FlareSolverrManager(string flareSolverrUri)
+public class FlareSolverrManager
 {
     public static FlareSolverrManager Instance { get; } = new(Configuration.Config.Instance.FlareSolverrUri);
 
-    private readonly FlareSolverrClient _flareSolverrClient = new(flareSolverrUri);
+    private readonly FlareSolverrClient _flareSolverrClient;
+
+    public FlareSolverrManager(string flareSolverrUri) : this(new FlareSolverrClient(flareSolverrUri))
+    {
+    }
+
+    internal FlareSolverrManager(FlareSolverrClient flareSolverrClient)
+    {
+        _flareSolverrClient = flareSolverrClient;
+    }
     private readonly ILogger _logger = Log.ForContext<FlareSolverrManager>();
 
     // Held while getting or creating the session, so concurrent callers don't each create one

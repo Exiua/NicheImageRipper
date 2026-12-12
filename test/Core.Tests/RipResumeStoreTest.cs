@@ -70,6 +70,39 @@ public class RipResumeStoreTest
         Assert.NotNull(RipResumeStore.ReadState(kept));
     }
 
+    [Fact]
+    public async Task LegacyFilesMoveToTheirUrl()
+    {
+        var url = UniqueUrl();
+        var (positionPath, statePath) = LegacyPaths();
+        await File.WriteAllTextAsync(positionPath, $"{url}|12", TestContext.Current.CancellationToken);
+        Sdk.Utility.JsonUtility.Serialize(statePath, NewState());
+
+        RipResumeStore.MigrateLegacyFiles(positionPath, statePath);
+
+        Assert.Equal(12, await RipResumeStore.ReadPositionAsync(url));
+        Assert.NotNull(RipResumeStore.ReadState(url));
+        Assert.False(File.Exists(positionPath));
+        Assert.False(File.Exists(statePath));
+    }
+
+    [Fact]
+    public void LegacyStateWithNoPositionIsDropped()
+    {
+        var (positionPath, statePath) = LegacyPaths();
+        Sdk.Utility.JsonUtility.Serialize(statePath, NewState());
+
+        RipResumeStore.MigrateLegacyFiles(positionPath, statePath);
+
+        Assert.False(File.Exists(statePath));
+    }
+
+    private static (string Position, string State) LegacyPaths()
+    {
+        var directory = Directory.CreateTempSubdirectory("nir-legacy-resume-").FullName;
+        return (Path.Combine(directory, ".ripIndex"), Path.Combine(directory, "ripState.json"));
+    }
+
     private static RipState NewState() => new()
     {
         DownloadStats = new DownloadStats(),

@@ -7,9 +7,14 @@ public class FlareSolverrClient
 {
     private readonly HttpClient _client;
     private readonly string _flareSolverrUri;
-    public FlareSolverrClient(string flareSolverrUri)
+    public FlareSolverrClient(string flareSolverrUri) : this(flareSolverrUri, new HttpClient())
     {
-        _client = new HttpClient();
+    }
+
+    /// <summary>Sends requests through <paramref name="client"/>, e.g. one with a test handler.</summary>
+    public FlareSolverrClient(string flareSolverrUri, HttpClient client)
+    {
+        _client = client;
         _flareSolverrUri = flareSolverrUri;
     }
 
