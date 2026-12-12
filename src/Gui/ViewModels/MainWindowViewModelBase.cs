@@ -165,6 +165,63 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         set => SetSetting(ref field, value, v => GuiSettings.WrapLogLines = v);
     }
 
+    /// <summary>"All workers", then one entry per rip worker up to the Concurrent rips setting.</summary>
+    public ObservableCollection<LogWorkerOption> LogWorkerOptions { get; } = [LogWorkerOption.All];
+
+    /// <summary>Which worker's logs the Logs tab shows; <see cref="LogWorkerOption.All"/> shows everything.</summary>
+    public LogWorkerOption SelectedLogWorker
+    {
+        get;
+        set
+        {
+            // The ComboBox briefly clears its selection while its items are rebuilt
+            value ??= LogWorkerOption.All;
+            this.RaiseAndSetIfChanged(ref field, value);
+            LogTextSource.WorkerFilter = value.Worker;
+        }
+    } = LogWorkerOption.All;
+
+    /// <summary>
+    ///     Offers a worker for each concurrent rip the setting allows, plus any worker still in the log from a higher
+    ///     setting, keeping the selection if it's still offered.
+    /// </summary>
+    private void RefreshLogWorkerOptions()
+    {
+        var workerCount = Math.Max(RipperSettings.MaxConcurrentRips,
+            ActiveRips.Count == 0 ? 0 : ActiveRips.Max(r => r.Worker));
+        workerCount = Math.Max(workerCount, SelectedLogWorker.Worker ?? 0);
+        var wanted = new List<LogWorkerOption> { LogWorkerOption.All };
+        wanted.AddRange(Enumerable.Range(1, workerCount).Select(LogWorkerOption.ForWorker));
+        if (!LogWorkerOptions.SequenceEqual(wanted))
+        {
+            var selected = SelectedLogWorker;
+            LogWorkerOptions.Clear();
+            foreach (var option in wanted)
+            {
+                LogWorkerOptions.Add(option);
+            }
+
+            SelectedLogWorker = selected;
+        }
+    }
+
+    /// <summary>Index of the main window's tab being shown (Queue, History, Logs, Settings).</summary>
+    public int SelectedMainTabIndex
+    {
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
+    private const int LogsTabIndex = 2;
+
+    /// <summary>Switches to the Logs tab, filtered to <paramref name="worker"/>'s lines.</summary>
+    public void ShowLogsOfWorker(int worker)
+    {
+        RefreshLogWorkerOptions();
+        SelectedLogWorker = LogWorkerOption.ForWorker(worker);
+        SelectedMainTabIndex = LogsTabIndex;
+    }
+
     public int CurrentHistoryPage
     {
         get;
@@ -487,6 +544,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         ShowLogTimestampAndLevel = GuiSettings.ShowLogTimestampAndLevel;
         ShowDebugLogs = GuiSettings.ShowDebugLogs;
         WrapLogLines = GuiSettings.WrapLogLines;
+        RefreshLogWorkerOptions();
 
         RipCommand = ReactiveCommand.CreateFromTask<CancellationToken>(QueueAndRip);
         ClearCacheCommand = ReactiveCommand.CreateFromTask<CancellationToken>(ClearCache);
@@ -571,6 +629,12 @@ public abstract class MainWindowViewModelBase : ViewModelBase
             SubParserOverrides = RipperSettings.SubParserOverrides;
             MaxRetriesDisplay = RipperSettings.MaxRetries.ToString();
             MaxConcurrentRipsDisplay = RipperSettings.MaxConcurrentRips.ToString();
+            // Null while the constructor's first refresh runs; the constructor offers the workers itself
+            if (LogTextSource is not null)
+            {
+                RefreshLogWorkerOptions();
+            }
+
             RetryDelayDisplay = RipperSettings.RetryDelay.ToString();
             MaxBackoffDisplay = RipperSettings.MaxBackoffSeconds.ToString();
             FlareSolverrUri = RipperSettings.FlareSolverrUri;
@@ -1018,11 +1082,13 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         foreach (var rip in rips)
         {
             var card = FindActiveRip(rip.Url) ?? AddActiveRip(rip.Url);
+            card.Worker = rip.Worker;
             card.SetProgress(rip.Current, rip.Total);
         }
 
         CurrentUrl = ActiveRips.Count == 0 ? null : ActiveRips[0].Url;
         ActiveRipsHeader = ActiveRips.Count > 1 ? $"Now ripping ({ActiveRips.Count})" : "Now ripping";
+        RefreshLogWorkerOptions();
         OnOverallProgressChanged();
     }
 
@@ -1030,7 +1096,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
 
     private ActiveRipViewModel AddActiveRip(string url)
     {
-        var card = new ActiveRipViewModel(url, SkipCurrentFile, ViewCurrentRipFiles);
+        var card = new ActiveRipViewModel(url, SkipCurrentFile, ViewCurrentRipFiles, ShowLogsOfWorker);
         ActiveRips.Add(card);
         return card;
     }
@@ -1230,6 +1296,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         }
 
         MaxConcurrentRipsDisplay = RipperSettings.MaxConcurrentRips.ToString();
+        RefreshLogWorkerOptions();
     }
 
     public void SetRetryDelay(int retryDelay)

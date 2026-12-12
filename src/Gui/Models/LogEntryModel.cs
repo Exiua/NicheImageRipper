@@ -17,6 +17,12 @@ public sealed class LogEntryModel
     public string? MessageTemplate { get; set; }
 
     public string? Exception { get; set; }
-    
+
+    /// <summary>The rip worker that wrote it, or null if it wasn't written during a rip.</summary>
+    public int? Worker { get; set; }
+
+    /// <summary>The URL being ripped when it was written, or null outside a rip.</summary>
+    public string? RipUrl { get; set; }
+
     public Dictionary<string, object>? Properties { get; set; }
 }

@@ -38,7 +38,9 @@ and settings. `PATCH /api/settings` saves settings right away.
 ### Live events and logs
 
 `/ws/events` sends JSON envelopes (`WsEnvelope`): log events, queue changes and rip progress (`ProgressChange` summed
-over every rip, and `RipProgressChange` for each one). Each client chooses the
+over every rip, and `RipProgressChange` for each one). Log events written during a rip carry `worker` (the rip
+worker's number, matching `worker` in `GET /api/queue/active`) and `ripUrl`; both are null outside a rip. The console
+and log file prefix those lines with the worker, e.g. `[W1]`. Each client chooses the
 lowest log level it receives:
 
 - when connecting, with `?logLevel=Warning` (`Verbose`, `Debug`, `Information`, `Warning`, `Error`, `Fatal`);

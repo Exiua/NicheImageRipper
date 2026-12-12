@@ -34,7 +34,7 @@ public class QueueControllerTest
     private sealed class ConcurrentRipper : NotImplementedRipperSingleton
     {
         public ActiveRipsResponse Active { get; } =
-            new([new ActiveRip("https://a.test/1", 2, 10), new ActiveRip("https://b.test/1", 0, 0)], Paused: false);
+            new([new ActiveRip("https://a.test/1", 2, 10, 1), new ActiveRip("https://b.test/1", 0, 0, 2)], Paused: false);
 
         public override ActiveRipsResponse GetActiveRips() => Active;
 

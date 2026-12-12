@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using NicheImageRipper.Core.DataStructures;
 using NicheImageRipper.Core.Enums;
 using NicheImageRipper.Core.FileDownloading;
+using NicheImageRipper.Core.Logging;
 using NicheImageRipper.Sdk.Configuration;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.FileDownloading;
@@ -204,7 +205,7 @@ public sealed class RipSchedulerTest : IDisposable
         _harness.Progress("https://b.test/1", 3, 5);
 
         Assert.Equal((5, 15), overall.Last());
-        Assert.Equal([new ActiveRipInfo("https://a.test/1", 2, 10), new ActiveRipInfo("https://b.test/1", 3, 5)],
+        Assert.Equal([new ActiveRipInfo("https://a.test/1", 2, 10, 1), new ActiveRipInfo("https://b.test/1", 3, 5, 2)],
             _ripper.GetActiveRips());
 
         _harness.Finish("https://a.test/1");
@@ -232,6 +233,28 @@ public sealed class RipSchedulerTest : IDisposable
         _harness.Finish("https://a.test/1");
         _harness.Finish("https://b.test/1");
         await rip.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task EachRipsLogsAreTaggedWithItsWorker()
+    {
+        _config.MaxConcurrentRips = 2;
+        Queue("https://a.test/1", "https://b.test/1");
+
+        var rip = _ripper.Rip();
+        await _harness.Started("https://a.test/1");
+        await _harness.Started("https://b.test/1");
+        _harness.Finish("https://a.test/1");
+        // A's worker is free again, so the next URL takes it
+        Queue("https://c.test/1");
+        await _harness.Started("https://c.test/1");
+        _harness.Finish("https://b.test/1");
+        _harness.Finish("https://c.test/1");
+        await rip.WaitAsync(Timeout);
+
+        Assert.Equal(1, _harness.LoggedWorker("https://a.test/1"));
+        Assert.Equal(2, _harness.LoggedWorker("https://b.test/1"));
+        Assert.Equal(1, _harness.LoggedWorker("https://c.test/1"));
     }
 
     [Fact]
@@ -275,8 +298,16 @@ public sealed class RipSchedulerTest : IDisposable
         public void Fail(string url, Exception exception) => Signal(_gates, url).TrySetException(exception);
         public void Progress(string url, int current, int total) => _rippers[url].ReportProgress(current, total);
 
+        private readonly RipLogContextTest.CapturingLogger _log = new();
+
+        /// <summary>The worker tag on what the rip of <paramref name="url"/> logged.</summary>
+        public int? LoggedWorker(string url) =>
+            RipLogContext.WorkerOf(_log.Events.Single(e => RipLogContext.UrlOf(e) == url));
+
         public async Task Rip(FakeRipper ripper, string url, CancellationToken cancellationToken)
         {
+            // Logged the way parsers and downloads log, so it's tagged only if the rip's log context reaches them
+            _log.Logger.Information("Ripping {Url}", url);
             _rippers[url] = ripper;
             _startOrder.Enqueue(url);
             Signal(_started, url).TrySetResult();

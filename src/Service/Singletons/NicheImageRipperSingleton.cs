@@ -43,7 +43,7 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
 
     public ActiveRipsResponse GetActiveRips()
     {
-        var rips = _ripper.GetActiveRips().Select(r => new ActiveRip(r.Url, r.Current, r.Total)).ToList();
+        var rips = _ripper.GetActiveRips().Select(r => new ActiveRip(r.Url, r.Current, r.Total, r.Worker)).ToList();
         return new ActiveRipsResponse(rips, _ripper.Paused);
     }
 

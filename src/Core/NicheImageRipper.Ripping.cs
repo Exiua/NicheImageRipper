@@ -4,6 +4,7 @@ using NicheImageRipper.Core.Driver;
 using NicheImageRipper.Core.Enums;
 using NicheImageRipper.Core.ExtensionMethods;
 using NicheImageRipper.Core.FileDownloading;
+using NicheImageRipper.Core.Logging;
 using NicheImageRipper.Core.SiteParsing;
 using NicheImageRipper.Sdk.Common.ExtensionMethods;
 using NicheImageRipper.Sdk.Exceptions;
@@ -18,9 +19,15 @@ namespace NicheImageRipper.Core;
 public partial class NicheImageRipper
 {
     /// <summary>A URL being ripped and the ripper ripping it.</summary>
-    private sealed class RipSlot(string url, object siteKey, IUrlRipper ripper)
+    private sealed class RipSlot(string url, object siteKey, IUrlRipper ripper, int worker)
     {
         public string Url { get; } = url;
+
+        /// <summary>Which worker runs it, from 1 to the rip capacity; logs are tagged with it.</summary>
+        public int Worker { get; } = worker;
+
+        /// <inheritdoc cref="RipLogContext.Push"/>
+        public IDisposable PushLogContext() => RipLogContext.Push(Worker, Url);
 
         /// <summary>What makes two URLs the same site: the parser type, or the URL itself if it has no parser.</summary>
         public object SiteKey { get; } = siteKey;
@@ -115,7 +122,8 @@ public partial class NicheImageRipper
     {
         lock (_ripsLock)
         {
-            return _activeRips.Select(r => new ActiveRipInfo(r.Url, r.ProgressCurrent, r.ProgressTotal)).ToList();
+            return _activeRips.Select(r => new ActiveRipInfo(r.Url, r.ProgressCurrent, r.ProgressTotal, r.Worker))
+                              .ToList();
         }
     }
 
@@ -283,6 +291,8 @@ public partial class NicheImageRipper
                 var task = (Task<RipUrlResult>)finished;
                 var finishedSlot = running[task];
                 running.Remove(task);
+                // What's logged while wrapping the rip up belongs to its worker too
+                using var logContext = finishedSlot.PushLogContext();
                 try
                 {
                     var result = await task;
@@ -394,7 +404,7 @@ public partial class NicheImageRipper
                     continue;
                 }
 
-                var slot = new RipSlot(url, siteKey, TakeRipper());
+                var slot = new RipSlot(url, siteKey, TakeRipper(), FreeWorker());
                 slot.ProgressHandler = (current, total) => ReportProgress(slot, current, total);
                 slot.Ripper.OnProgressChanged += slot.ProgressHandler;
                 slot.Ripper.Paused = _paused;
@@ -411,7 +421,10 @@ public partial class NicheImageRipper
 
         foreach (var slot in started)
         {
-            Logger.Information("{Url:l}", slot.Url);
+            using (slot.PushLogContext())
+            {
+                Logger.Information("{Url:l}", slot.Url);
+            }
         }
 
         if (started.Count > 0)
@@ -420,6 +433,18 @@ public partial class NicheImageRipper
         }
 
         return started;
+    }
+
+    /// <summary>The lowest worker number no rip in progress has. Called under <see cref="_ripsLock"/>.</summary>
+    private int FreeWorker()
+    {
+        var worker = 1;
+        while (_activeRips.Any(r => r.Worker == worker))
+        {
+            worker++;
+        }
+
+        return worker;
     }
 
     /// <summary>An idle ripper, keeping the stopped one's files around if another will do, or a new one.</summary>
@@ -555,6 +580,8 @@ public partial class NicheImageRipper
 
     private async Task<RipUrlResult> RipUrl(RipSlot slot, CancellationToken cancellationToken)
     {
+        // Flows into everything the rip awaits, so the parse and every download are tagged with the worker
+        using var logContext = slot.PushLogContext();
         var url = slot.Url;
         var ripper = slot.Ripper;
         try

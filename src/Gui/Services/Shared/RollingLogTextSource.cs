@@ -36,7 +36,14 @@ public sealed class RollingLogTextSource : ILogTextSource
         set => SetOption(ref field, value);
     }
 
-    public RollingLogTextSource() : this(2000, 500)
+    public int? WorkerFilter
+    {
+        get;
+        set => SetOption(ref field, value);
+    }
+
+    // Enough that filtering to one worker still finds its recent lines while other workers are logging too
+    public RollingLogTextSource() : this(5000, 500)
     {
     }
 
@@ -101,7 +108,10 @@ public sealed class RollingLogTextSource : ILogTextSource
                 return _renderedText;
             }
 
-            var visible = _entries.Where(e => ShowDebug || e.Level != "Debug").ToList();
+            var workerFilter = WorkerFilter;
+            var visible = _entries.Where(e => (ShowDebug || e.Level != "Debug") &&
+                                              (workerFilter is null || e.Worker == workerFilter))
+                                  .ToList();
             var builder = new StringBuilder();
             foreach (var entry in visible.Skip(Math.Max(0, visible.Count - MaxDisplayedEntries)))
             {
@@ -119,9 +129,9 @@ public sealed class RollingLogTextSource : ILogTextSource
         }
     }
 
-    private void SetOption(ref bool field, bool value)
+    private void SetOption<T>(ref T field, T value)
     {
-        if (field == value)
+        if (EqualityComparer<T>.Default.Equals(field, value))
         {
             return;
         }
@@ -136,6 +146,12 @@ public sealed class RollingLogTextSource : ILogTextSource
         {
             var time = entry.Timestamp?.ToLocalTime().ToString("HH:mm:ss") ?? "--:--:--";
             builder.Append('[').Append(time).Append(' ').Append(ToShortLevel(entry.Level ?? "Information")).Append("] ");
+        }
+
+        // Filtered to one worker, every line is that worker's, so the tag would only add noise
+        if (WorkerFilter is null && entry.Worker is { } worker)
+        {
+            builder.Append("[W").Append(worker).Append("] ");
         }
 
         builder.Append(entry.Message);

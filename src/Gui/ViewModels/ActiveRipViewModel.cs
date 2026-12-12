@@ -11,6 +11,22 @@ public class ActiveRipViewModel : ViewModelBase
 {
     public string Url { get; }
 
+    /// <summary>The worker ripping it; 0 until the next queue update says, when its progress arrived first.</summary>
+    public int Worker
+    {
+        get;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref field, value);
+            this.RaisePropertyChanged(nameof(WorkerLabel));
+            this.RaisePropertyChanged(nameof(HasWorker));
+        }
+    }
+
+    public bool HasWorker => Worker > 0;
+
+    public string WorkerLabel => HasWorker ? $"W{Worker}" : "";
+
     public int ProgressCurrent { get; private set; }
 
     /// <summary>Files to download; 0 while the URL is still being parsed.</summary>
@@ -36,16 +52,20 @@ public class ActiveRipViewModel : ViewModelBase
 
     public ReactiveCommand<CancellationToken, Unit> SkipFileCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> ViewFilesCommand { get; }
+    public ReactiveCommand<Unit, Unit> ShowLogsCommand { get; }
 
     /// <param name="url">The URL being ripped.</param>
     /// <param name="skipFile">Skips the file downloading in this rip.</param>
     /// <param name="viewFiles">Shows the files this rip will download.</param>
+    /// <param name="showLogs">Filters the Logs tab to a worker.</param>
     public ActiveRipViewModel(string url, Func<string, CancellationToken, Task> skipFile,
-                              Func<string, CancellationToken, Task> viewFiles)
+                              Func<string, CancellationToken, Task> viewFiles, Action<int> showLogs)
     {
         Url = url;
         SkipFileCommand = ReactiveCommand.CreateFromTask<CancellationToken>(ct => skipFile(url, ct));
         ViewFilesCommand = ReactiveCommand.CreateFromTask<CancellationToken>(ct => viewFiles(url, ct));
+        ShowLogsCommand = ReactiveCommand.Create(() => showLogs(Worker),
+            this.WhenAnyValue(x => x.Worker, worker => worker > 0));
     }
 
     public void SetProgress(int current, int total)

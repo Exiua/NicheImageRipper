@@ -15,6 +15,12 @@ public interface ILogTextSource
 
     bool ShowDebug { get; set; }
 
+    /// <summary>
+    ///     Shows only what this rip worker logged, or everything when null. With everything shown, lines a worker
+    ///     logged are prefixed with it (e.g. <c>[W1]</c>) so concurrent rips can be told apart.
+    /// </summary>
+    int? WorkerFilter { get; set; }
+
     /// <summary>Renders the most recent entries using the current display options.</summary>
     string GetText();
 

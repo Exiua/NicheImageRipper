@@ -77,7 +77,7 @@ public class RemoteRipperClient : IRipperClient
     public async Task<IReadOnlyList<ActiveRipInfo>> GetActiveRips(CancellationToken cancellationToken = default)
     {
         var response = await _backendConnector.GetActiveRipsAsync(cancellationToken);
-        return response.Rips.Select(r => new ActiveRipInfo(r.Url, r.Current, r.Total)).ToList();
+        return response.Rips.Select(r => new ActiveRipInfo(r.Url, r.Current, r.Total, r.Worker)).ToList();
     }
 
     public Task<CurrentRipFiles> GetCurrentRipFiles(string? url = null, CancellationToken cancellationToken = default)

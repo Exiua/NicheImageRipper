@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using NicheImageRipper.Core.Logging;
 using NicheImageRipper.Sdk.Utility;
 using NicheImageRipper.Service.Configuration;
 using NicheImageRipper.Service.Handlers;
@@ -51,9 +52,11 @@ try
            // Logs every request at Debug, which buries everything else while a client polls
            .MinimumLevel.Override(typeof(ApiKeyAuthenticationHandler).FullName!, LogEventLevel.Information)
            .Enrich.FromLogContext()
-           .WriteTo.Console(restrictedToMinimumLevel: loggingOptions.MinimumLevel)
+           .WriteTo.Console(restrictedToMinimumLevel: loggingOptions.MinimumLevel,
+                outputTemplate: RipLogContext.ConsoleTemplate)
            .WriteTo.File(
                 AppData.GetPath("Logs", "service-.log"),
+                outputTemplate: RipLogContext.FileTemplate,
                 restrictedToMinimumLevel: loggingOptions.MinimumLevel,
                 rollingInterval: RollingInterval.Day,
                 retainedFileCountLimit: 14,

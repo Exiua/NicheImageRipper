@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using NicheImageRipper.Core.Logging;
 using NicheImageRipper.Service.Configuration;
 using NicheImageRipper.Service.Models.WebSocket;
 using NicheImageRipper.Service.Serilog;
@@ -180,6 +181,27 @@ public sealed class WebSocketBroadcasterTest : IAsyncDisposable
 
         await WaitForAsync(() => socket.Sent.Count == 2);
         Assert.Contains("from the ripper", socket.Sent.Last());
+    }
+
+    [Fact]
+    public async Task SinkSendsTheRipWorkerOfEachEvent()
+    {
+        var socket = await ConnectAsync(LogEventLevel.Debug);
+        var sink = new WebSocketLogSink(() => _broadcaster);
+
+        sink.Emit(new LogEvent(DateTimeOffset.Now, LogEventLevel.Information, null,
+            new MessageTemplateParser().Parse("downloading"),
+            [
+                new LogEventProperty(RipLogContext.WorkerProperty, new ScalarValue(2)),
+                new LogEventProperty(RipLogContext.UrlProperty, new ScalarValue("https://a.test/1")),
+            ]));
+        sink.Emit(CreateLogEvent("not in a rip", "NicheImageRipper.Core.NicheImageRipper"));
+
+        await WaitForAsync(() => socket.Sent.Count == 3);
+        var payloads = Received(socket).Skip(1).Select(e => e.Payload).ToList();
+        Assert.Equal(2, payloads[0].GetProperty("worker").GetInt32());
+        Assert.Equal("https://a.test/1", payloads[0].GetProperty("ripUrl").GetString());
+        Assert.Equal(JsonValueKind.Null, payloads[1].GetProperty("worker").ValueKind);
     }
 
     private static LogEvent CreateLogEvent(string message, string sourceContext)

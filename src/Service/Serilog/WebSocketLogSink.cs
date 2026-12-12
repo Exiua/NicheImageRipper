@@ -1,4 +1,5 @@
 using System.Text.Json;
+using NicheImageRipper.Core.Logging;
 using NicheImageRipper.Service.Models.WebSocket;
 using NicheImageRipper.Service.Singletons;
 using Serilog;
@@ -30,6 +31,9 @@ public sealed class WebSocketLogSink(Func<WebSocketBroadcaster> broadcasterFacto
             level = logEvent.Level.ToString(),
             message = logEvent.RenderMessage(),
             exception = logEvent.Exception?.ToString(),
+            // The rip worker that wrote it (null outside a rip), so clients can filter logs by worker
+            worker = RipLogContext.WorkerOf(logEvent),
+            ripUrl = RipLogContext.UrlOf(logEvent),
             properties = logEvent.Properties.ToDictionary(
                 kvp => kvp.Key,
                 kvp => kvp.Value.ToString())

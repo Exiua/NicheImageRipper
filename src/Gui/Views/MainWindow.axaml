@@ -125,7 +125,8 @@
                      Value="{Binding ProgressPercent}" IsIndeterminate="{Binding IsProgressIndeterminate}"
                      Opacity="{Binding ProgressStripOpacity}" />
 
-        <TabControl Grid.Row="2" Classes="main" Margin="12,0,16,0" Padding="4,8,0,0">
+        <TabControl Grid.Row="2" Classes="main" Margin="12,0,16,0" Padding="4,8,0,0"
+                    SelectedIndex="{Binding SelectedMainTabIndex, Mode=TwoWay}">
 
             <!-- Queue -->
             <TabItem>
@@ -149,20 +150,27 @@
                                 <ItemsControl ItemsSource="{Binding ActiveRips}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:ActiveRipViewModel">
-                                            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" Margin="0,6,0,4">
-                                                <TextBlock Grid.Row="0" Grid.Column="0" Margin="0,0,10,6" VerticalAlignment="Center"
+                                            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,Auto" Margin="0,6,0,4">
+                                                <Border Grid.Row="0" Grid.Column="0" Classes="badge" Margin="0,0,8,6"
+                                                        VerticalAlignment="Center" IsVisible="{Binding HasWorker}"
+                                                        ToolTip.Tip="The worker ripping this URL; its log lines start with this tag">
+                                                    <TextBlock Text="{Binding WorkerLabel}" FontSize="12" />
+                                                </Border>
+                                                <TextBlock Grid.Row="0" Grid.Column="1" Margin="0,0,10,6" VerticalAlignment="Center"
                                                            Text="{Binding Url}" ToolTip.Tip="{Binding Url}"
                                                            FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="13"
                                                            TextTrimming="CharacterEllipsis" Opacity="0.8" />
-                                                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="10"
+                                                <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="10"
                                                             Margin="0,0,0,6">
                                                     <TextBlock Classes="status" Text="{Binding ProgressText}" VerticalAlignment="Center" />
+                                                    <Button Command="{Binding ShowLogsCommand}" Padding="8,2" FontSize="12"
+                                                            ToolTip.Tip="Show this rip's log lines in the Logs tab">Logs</Button>
                                                     <Button Command="{Binding SkipFileCommand}" Padding="8,2" FontSize="12"
                                                             ToolTip.Tip="Skip the file this rip is downloading (leaves an empty &lt;filename&gt;.skip in its place)">Skip file</Button>
                                                     <Button Command="{Binding ViewFilesCommand}" Padding="8,2" FontSize="12"
                                                             ToolTip.Tip="View every file this rip will download">View files…</Button>
                                                 </StackPanel>
-                                                <ProgressBar Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Minimum="0" Maximum="100"
+                                                <ProgressBar Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Minimum="0" Maximum="100"
                                                              Value="{Binding ProgressPercent}"
                                                              IsIndeterminate="{Binding IsProgressIndeterminate}" />
                                             </Grid>
@@ -263,6 +271,9 @@
                         <TextBlock Grid.Column="0" x:Name="LogPausedText" Classes="status" IsVisible="False"
                                    Text="Scrolled up: new lines appear when you scroll to the bottom" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <ComboBox ItemsSource="{Binding LogWorkerOptions}" SelectedItem="{Binding SelectedLogWorker}"
+                                      MinWidth="140" VerticalAlignment="Center"
+                                      ToolTip.Tip="Show every log line, or only those of one rip worker. With every line shown, a worker's lines start with its tag, e.g. [W1]" />
                             <Button Command="{Binding ViewCurrentRipFilesCommand}"
                                     ToolTip.Tip="View every file the current rip (the first, when several are running) will download">View files…</Button>
                             <Button Command="{Binding ClearLogCommand}">Clear</Button>

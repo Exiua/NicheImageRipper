@@ -1,4 +1,5 @@
 using System;
+using NicheImageRipper.Core.Logging;
 using NicheImageRipper.Gui.Models;
 using Serilog;
 using Serilog.Configuration;
@@ -29,7 +30,9 @@ public sealed class GuiSink : ILogEventSink
             Level = logEvent.Level.ToString(),
             Message = logEvent.RenderMessage(_formatProvider),
             MessageTemplate = logEvent.MessageTemplate.Text,
-            Exception = logEvent.Exception?.ToString()
+            Exception = logEvent.Exception?.ToString(),
+            Worker = RipLogContext.WorkerOf(logEvent),
+            RipUrl = RipLogContext.UrlOf(logEvent),
         };
 
         GuiLogBridge.Publish(entry);

@@ -1,4 +1,5 @@
 using System.Text;
+using NicheImageRipper.Core.Logging;
 using NicheImageRipper.Sdk.Interaction;
 using NicheImageRipper.Sdk.Utility;
 using NicheImageRipper.Tui;
@@ -8,8 +9,9 @@ using Serilog.Events;
 Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Debug()
             .Enrich.FromLogContext()
-            .WriteTo.Console(levelSwitch: TuiOutput.ConsoleLevelSwitch)
-            .WriteTo.File(AppData.GetPath("Logs", "app.log"), rollingInterval: RollingInterval.Day, restrictedToMinimumLevel: LogEventLevel.Debug)
+            .WriteTo.Console(levelSwitch: TuiOutput.ConsoleLevelSwitch, outputTemplate: RipLogContext.ConsoleTemplate)
+            .WriteTo.File(AppData.GetPath("Logs", "app.log"), rollingInterval: RollingInterval.Day, restrictedToMinimumLevel: LogEventLevel.Debug,
+                outputTemplate: RipLogContext.FileTemplate)
             .CreateLogger();
 
 #if DEBUG

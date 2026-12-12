@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.ReactiveUI;
+using NicheImageRipper.Core.Logging;
 using NicheImageRipper.Gui.Models;
 using NicheImageRipper.Gui.Utility;
 using NicheImageRipper.Sdk.Configuration;
@@ -40,8 +41,9 @@ sealed class Program
                     // the console may drop events under a burst, but the file waits so the log stays complete.
                     .WriteTo.Async(sink => sink.Console(theme: AnsiConsoleTheme.Code, levelSwitch: consoleSwitch,
                          outputTemplate:
-                         "[{Timestamp:HH:mm:ss} {Level:u3}] [{SourceContext:lj}] {Message:lj}{NewLine}{Exception}"))
+                         "[{Timestamp:HH:mm:ss} {Level:u3}] [{SourceContext:lj}] {RipTag}{Message:lj}{NewLine}{Exception}"))
                     .WriteTo.Async(sink => sink.File(AppData.GetPath("Logs", "gui.log"),
+                         outputTemplate: RipLogContext.FileTemplate,
                          rollingInterval: RollingInterval.Day, levelSwitch: fileSwitch, buffered: true,
                          flushToDiskInterval: TimeSpan.FromSeconds(1)), blockWhenFull: true)
                     .WriteTo.Gui()

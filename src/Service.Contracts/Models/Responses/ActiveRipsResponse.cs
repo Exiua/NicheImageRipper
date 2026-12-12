@@ -9,4 +9,8 @@ public record ActiveRipsResponse(List<ActiveRip> Rips, bool Paused);
 /// <param name="Url">The URL being ripped.</param>
 /// <param name="Current">Files done so far.</param>
 /// <param name="Total">Files to download; 0 while the URL is still being parsed.</param>
-public record ActiveRip(string Url, int Current, int Total);
+/// <param name="Worker">
+///     Which worker rips it, from 1 to MaxConcurrentRips. Log events the rip writes carry the same number (the
+///     <c>worker</c> field of log events on <c>/ws/events</c>).
+/// </param>
+public record ActiveRip(string Url, int Current, int Total, int Worker);
