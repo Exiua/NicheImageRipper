@@ -30,6 +30,16 @@ public class WebDriver : IDisposable
     }
 
     /// <summary>
+    ///     Wraps <paramref name="driver"/> instead of starting a browser. A null driver is for test doubles, which
+    ///     must not use <see cref="Driver"/>.
+    /// </summary>
+    protected WebDriver(bool headless, FirefoxDriver? driver)
+    {
+        Driver = driver!;
+        IsHeadless = headless;
+    }
+
+    /// <summary>
     ///     Regenerate the WebDriver instance. This is useful when the WebDriver is no longer responsive.
     /// </summary>
     /// <param name="userAgent">Optional user agent string to override the default.</param>
@@ -124,7 +134,8 @@ public class WebDriver : IDisposable
         }
         
         _disposed = true;
-        Driver.Dispose();
+        // Null for a test double that wraps no browser
+        (Driver as IDisposable)?.Dispose();
         GC.SuppressFinalize(this);
     }
     

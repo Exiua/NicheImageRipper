@@ -26,11 +26,25 @@ public class WebDriverPool : IDisposable
     private int _creating;
     private bool _disposed;
 
-    public WebDriverPool(int maxCapacity)
+    // Seams for tests, which hand out drivers that run no browser
+    private readonly Func<bool, WebDriver> _createDriver;
+    private readonly Func<WebDriver, WebDriver> _checkHealth;
+
+    public WebDriverPool(int maxCapacity) : this(maxCapacity, headless => new WebDriver(headless), null)
+    {
+    }
+
+    /// <param name="maxCapacity">Most drivers that can exist at once.</param>
+    /// <param name="createDriver">Starts a driver, headless or not.</param>
+    /// <param name="checkHealth">Readies an idle driver for reuse; defaults to loading a page and regenerating it on failure.</param>
+    internal WebDriverPool(int maxCapacity, Func<bool, WebDriver> createDriver,
+                           Func<WebDriver, WebDriver>? checkHealth)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxCapacity, 1);
         _maxCapacity = maxCapacity;
         _leases = new SemaphoreSlim(maxCapacity, maxCapacity);
+        _createDriver = createDriver;
+        _checkHealth = checkHealth ?? CheckWebDriverHealth;
     }
 
     /// <summary>Drivers that currently exist (idle, leased or being created).</summary>
@@ -69,8 +83,8 @@ public class WebDriverPool : IDisposable
     ///     wanted.
     /// </summary>
     /// <remarks>
-    ///     If no driver of the wanted kind can be had, <paramref name="current"/> is returned to the pool and the
-    ///     lease given up before the exception is rethrown, so the caller holds nothing.
+    ///     If no driver of the wanted kind can be had, the lease is given up before the exception is rethrown, so the
+    ///     caller holds nothing. <paramref name="current"/> stays in the pool, unless it was destroyed to make room.
     /// </remarks>
     public WebDriver SwapDriver(WebDriver current, bool headless)
     {
@@ -90,15 +104,8 @@ public class WebDriverPool : IDisposable
             IdleList(current.IsHeadless).Add(current);
         }
 
-        try
-        {
-            return LeaseWithinSlot(headless);
-        }
-        catch
-        {
-            _leases.Release();
-            throw;
-        }
+        // Gives the lease up itself if it fails
+        return LeaseWithinSlot(headless);
     }
 
     /// <summary>
@@ -165,7 +172,7 @@ public class WebDriverPool : IDisposable
         {
             _logger.Debug("Reusing an existing WebDriver {{ headless = {Headless} }}", headless);
             // Outside the lock: the health check loads a page
-            return CheckWebDriverHealth(idle);
+            return _checkHealth(idle);
         }
 
         if (toDestroy is not null)
@@ -178,7 +185,7 @@ public class WebDriverPool : IDisposable
         WebDriver driver;
         try
         {
-            driver = new WebDriver(headless);
+            driver = _createDriver(headless);
         }
         catch
         {
