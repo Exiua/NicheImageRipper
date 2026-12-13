@@ -29,8 +29,6 @@ namespace NicheImageRipper.Core.FileDownloading;
 /// </summary>
 public class FileRipper : IUrlRipper
 {
-    private const int MillisecondsInSecond = 1000;
-
     // ReSharper disable once UnusedMember.Local
     private static readonly string[] MediaExtensions =
     [
@@ -910,7 +908,7 @@ public class FileRipper : IUrlRipper
                 await Sleep(1000, skipSource.Token);
             }
 
-            await Sleep((int)(SleepTime * MillisecondsInSecond), skipSource.Token);
+            await Task.Delay(TimeSpan.FromSeconds(SleepTime), skipSource.Token);
             var filename = link.Filename;
             var imagePath = Path.Combine(fullPath, filename);
             var result = await DownloadFromList(link, imagePath, index, downloadStats, skipSource.Token);

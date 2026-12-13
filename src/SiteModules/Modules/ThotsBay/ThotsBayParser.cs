@@ -23,7 +23,7 @@ public class ThotsBayParser : HtmlParser
         var lazyLoadArgs = new LazyLoadArgs
         {
             ScrollBy = true,
-            Increment = 1250,
+            Increment = LazyLoadArgs.FineIncrement,
         };
         var soup = await Soupify(lazyLoadArgs: lazyLoadArgs, cancellationToken: cancellationToken);
         var dirName = soup.SelectSingleNodeOrThrow("//div[@class='actor-name']/h1").InnerText;

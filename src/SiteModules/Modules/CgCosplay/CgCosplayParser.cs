@@ -24,7 +24,7 @@ public class CgCosplayParser : HtmlParser, IHtmlParser
     /// <returns>A RipInfo object containing the image links and the directory name</returns>
     public override async Task<RipInfo> Parse(CancellationToken cancellationToken = default)
     {
-        var soup = await Soupify(lazyLoadArgs: new LazyLoadArgs { ScrollBy = true, Increment = 1250 }, cancellationToken: cancellationToken);
+        var soup = await Soupify(lazyLoadArgs: new LazyLoadArgs { ScrollBy = true, Increment = LazyLoadArgs.FineIncrement }, cancellationToken: cancellationToken);
         var dirName = soup.SelectSingleNodeOrThrow("//h2[@class='elementor-heading-title elementor-size-xxl']").InnerText;
         var images = soup.SelectSingleNodeOrThrow("//div[@id='gallery-1']").SelectNodesOrThrow("./figure").Select(fig => fig.SelectSingleNodeOrThrow(".//img").GetSrc()).ToStringFileLinkWrapperList();
         var videos = soup.SelectSingleNode("//main[@id='main']");
@@ -73,7 +73,7 @@ public class CgCosplayParser : HtmlParser, IHtmlParser
         async Task<string> ResolveVkLink(string url, PlaylistCapturer capturer)
         {
             CurrentUrl = url;
-            await Sleep(250, cancellationToken);
+            await Sleep(UiSettleDelay, cancellationToken);
             while (true)
             {
                 if (CurrentUrl.Contains("autoplay=1"))

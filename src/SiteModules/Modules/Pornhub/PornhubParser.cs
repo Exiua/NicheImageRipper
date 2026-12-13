@@ -26,6 +26,12 @@ public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INorm
 
     private static int MaxParsePostAttempts => Config.GetMaxAttempts();
 
+    /// <summary>Posts parsed before pausing for <see cref="PostBatchPause"/>, to stay under the site's rate limit.</summary>
+    private const int PostsPerPause = 50;
+
+    /// <summary>Milliseconds to pause after every <see cref="PostsPerPause"/> posts.</summary>
+    private const int PostBatchPause = 5000;
+
     public PornhubParser(WebDriver driver,  Dictionary<string, string> requestHeaders,
                          FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, 
         requestHeaders, IHtmlParser.GetFilenameScheme<PornhubParser>(filenameScheme))
@@ -85,9 +91,9 @@ public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INorm
                         }
 
                         images.AddRange(postImages);
-                        if (i % 50 == 0)
+                        if (i % PostsPerPause == 0)
                         {
-                            await Sleep(5000, cancellationToken);
+                            await Sleep(PostBatchPause, cancellationToken);
                         }
 
                         break;
@@ -95,13 +101,13 @@ public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INorm
                     catch (ElementNotFoundException)
                     {
                         Logger.Warning("Element not found while parsing post {post}", post);
-                        await Sleep(250, cancellationToken);
+                        await Sleep(UiSettleDelay, cancellationToken);
                     }
                     catch (WebDriverException e)when (e.Message.EndsWith("timed out after 60 seconds."))
                     {
                         Logger.Warning("Timeout while parsing post {post}", post);
                         WebDriver.RegenerateDriver();
-                        await Sleep(250, cancellationToken);
+                        await Sleep(UiSettleDelay, cancellationToken);
                     }
                     catch (WebDriverException e)
                     {
@@ -111,7 +117,7 @@ public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INorm
                             throw;
                         }
 
-                        await Sleep(250, cancellationToken);
+                        await Sleep(UiSettleDelay, cancellationToken);
                     }
                 }
             }
@@ -267,7 +273,7 @@ public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INorm
                 dirName = $"Pornhub Gif {id}";
             }
 
-            await WaitForElement("//video[@id='gifWebmPlayer']/source", timeout: 60,
+            await WaitForElement("//video[@id='gifWebmPlayer']/source", timeout: LongElementTimeout,
                 cancellationToken: cancellationToken);
             soup = await Soupify(cancellationToken: cancellationToken);
             var url = soup.SelectSingleNodeOrThrow("//video[@id='gifWebmPlayer']/source").GetSrc();

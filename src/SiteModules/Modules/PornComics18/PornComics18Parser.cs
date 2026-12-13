@@ -22,7 +22,7 @@ public class PornComics18Parser : HtmlParser, IHtmlParser
     {
         Driver.AddCookie("wpmanga-adault", "1");
         Driver.Refresh();
-        var elementName = await WaitForElement("//ul[@class='sub-chap-list']/li/a", timeout: 60, cancellationToken: cancellationToken);
+        var elementName = await WaitForElement("//ul[@class='sub-chap-list']/li/a", timeout: LongElementTimeout, cancellationToken: cancellationToken);
         if (elementName is null)
         {
             Logger.Warning("No chapters found on the page.");
@@ -34,7 +34,7 @@ public class PornComics18Parser : HtmlParser, IHtmlParser
         var lazyLoadArgs = new LazyLoadArgs
         {
             ScrollBy = true,
-            Increment = 1250
+            Increment = LazyLoadArgs.FineIncrement
         };
         var images = new List<StringFileLinkWrapper>();
         foreach (var chapter in chapters)

@@ -8,6 +8,11 @@
     <Application.DataTemplates>
         <gui:ViewLocator/>
     </Application.DataTemplates>
+
+    <Application.Resources>
+        <!-- Fallback list for text that needs fixed-width columns (logs, file lists) -->
+        <FontFamily x:Key="MonospaceFont">Cascadia Mono,Consolas,Menlo,monospace</FontFamily>
+    </Application.Resources>
   
     <Application.Styles>
         <FluentTheme />

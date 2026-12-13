@@ -98,11 +98,20 @@ public class ApiKeyService(ApplicationDbContext context) : IApiKeyService
 
 public static class ApiKeyGenerator
 {
+    /// <summary>Marks a string as one of our API keys.</summary>
+    private const string KeyPrefixMarker = "ak_";
+
+    /// <summary>Random bytes in the public prefix, which identifies a key without revealing its secret.</summary>
+    private const int PrefixByteLength = 6;
+
+    /// <summary>Random bytes in the secret part of a key.</summary>
+    private const int SecretByteLength = 32;
+
     public static (string Prefix, string FullKey) Generate()
     {
-        var prefixBytes = RandomNumberGenerator.GetBytes(6);
-        var secretBytes = RandomNumberGenerator.GetBytes(32);
-        var prefix = "ak_" + Convert.ToHexString(prefixBytes);
+        var prefixBytes = RandomNumberGenerator.GetBytes(PrefixByteLength);
+        var secretBytes = RandomNumberGenerator.GetBytes(SecretByteLength);
+        var prefix = KeyPrefixMarker + Convert.ToHexString(prefixBytes);
         var secret = Convert.ToBase64String(secretBytes).Replace("+", "").Replace("/", "").Replace("=", "");
         var fullKey = $"{prefix}.{secret}";
         return (prefix, fullKey);

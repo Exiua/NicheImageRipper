@@ -1,4 +1,5 @@
 using NicheImageRipper.Sdk.SiteParsing;
+using NicheImageRipper.Sdk.Utility;
 
 namespace NicheImageRipper.SiteModules.Modules.NHentai;
 
@@ -9,5 +10,5 @@ namespace NicheImageRipper.SiteModules.Modules.NHentai;
 public sealed class NHentaiUserAgentRule : IUserAgentRule
 {
     public IReadOnlyList<string> Domains => ["nhentai.net"];
-    public string UserAgent => "NicheImageRipper (+https://github.com/Exiua/NicheImageRipper)";
+    public string UserAgent => AppUserAgent.WithContact;
 }

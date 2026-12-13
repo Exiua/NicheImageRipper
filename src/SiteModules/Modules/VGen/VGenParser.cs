@@ -27,11 +27,11 @@ public class VGenParser : HtmlParser
         {
             var clickZone = child.FindElement(By.XPath(".//div[@class='showcaseContainer']"));
             clickZone.Click();
-            await Sleep(250, cancellationToken: cancellationToken);
+            await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
             var containerName = await WaitForElement("//div[@class='galleryContainer']", cancellationToken: cancellationToken);
             while (containerName is null)
             {
-                await Sleep(250, cancellationToken: cancellationToken);
+                await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
                 containerName = await WaitForElement("//div[@class='galleryContainer']", cancellationToken: cancellationToken);
             }
 
@@ -51,7 +51,7 @@ public class VGenParser : HtmlParser
 
             var closeButton = Driver.FindElement(By.XPath("//div[@class='sc-389b16ca-0 kmkUyu sc-c6245413-0']//svg"));
             closeButton.Click();
-            await Sleep(250, cancellationToken: cancellationToken);
+            await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
         }
 
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);

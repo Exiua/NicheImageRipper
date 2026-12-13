@@ -7,7 +7,7 @@ using Config = NicheImageRipper.Service.Models.Configs.Config;
 
 namespace NicheImageRipper.Service.Controllers;
 
-[Authorize(AuthenticationSchemes = "ApiKey")]
+[Authorize(AuthenticationSchemes = ApiConstants.ApiKeyScheme)]
 [ApiController]
 [Route("api/[controller]")]
 public class SettingsController(ILogger<SettingsController> logger, INicheImageRipperSingleton nicheImageRipperSingleton) : ControllerBase

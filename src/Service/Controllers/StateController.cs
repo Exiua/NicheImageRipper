@@ -4,7 +4,7 @@ using NicheImageRipper.Core.DataStructures;
 using NicheImageRipper.Service.Singletons;
 
 namespace NicheImageRipper.Service.Controllers;
-[Authorize(AuthenticationSchemes = "ApiKey")]
+[Authorize(AuthenticationSchemes = ApiConstants.ApiKeyScheme)]
 [ApiController]
 [Route("api/state")]
 public class StateController(ILogger<StateController> logger, INicheImageRipperSingleton nicheImageRipperSingleton) : ControllerBase

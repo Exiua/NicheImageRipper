@@ -21,6 +21,9 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
     private const string InteractiveFlagLong = "--interactive";
     private const string InteractiveFlagShort = "-i";
 
+    /// <summary>How many history entries the history command prints (one page).</summary>
+    private const int HistoryPageSize = 100;
+
     private CancellationToken _cancellationToken;
 
     public async Task Run(string[] args, CancellationToken cancellationToken = default)
@@ -582,7 +585,7 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
         Console.WriteLine("+----------------------------------------+");
         Console.WriteLine("| Directory Name | URL | Date | Num URLs |");
         Console.WriteLine("+----------------------------------------+");
-        var history = HistoryDb.GetHistory(1, 100);
+        var history = HistoryDb.GetHistory(1, HistoryPageSize);
         foreach (var entry in history)
         {
             Console.WriteLine($"| {entry.DirectoryName} | {entry.Url} | {entry.Date} | {entry.NumUrls} |");

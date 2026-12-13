@@ -8,6 +8,12 @@ using Serilog;
 namespace NicheImageRipper.Core.FileDownloading;
 public static class M3U8Downloader
 {
+    /// <summary>Size of one MPEG transport stream packet.</summary>
+    private const int TsPacketSize = 188;
+
+    /// <summary>First byte of every MPEG transport stream packet.</summary>
+    private const byte TsSyncByte = 0x47;
+
     private static GeneralConfig Config => Sdk.Configuration.Config.Instance;
     private static ILogger Logger { get; } = Log.ForContext(typeof(M3U8Downloader));
 
@@ -210,22 +216,22 @@ public static class M3U8Downloader
 
     private static byte[] ExtractTs(byte[] segment)
     {
-        var index = Array.IndexOf(segment, (byte)0x47);
+        var index = Array.IndexOf(segment, TsSyncByte);
         if (index == -1)
         {
             throw new RipperException("No TS packet found");
         }
 
         var slice = new Memory<byte>(segment, index, segment.Length - index);
-        while (slice.Length >= 189)
+        while (slice.Length > TsPacketSize)
         {
-            if (slice.Chunks(188).All(c => c.Span[0] == 0x47))
+            if (slice.Chunks(TsPacketSize).All(c => c.Span[0] == TsSyncByte))
             {
                 break;
             }
 
             var tempSlice = new Memory<byte>(segment, index + 1, segment.Length - index - 1);
-            var tempIndex = tempSlice.IndexOf((byte)0x47);
+            var tempIndex = tempSlice.IndexOf(TsSyncByte);
             if (tempIndex == -1)
             {
                 throw new RipperException("No TS packet found");

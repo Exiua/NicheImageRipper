@@ -5,7 +5,7 @@ using NicheImageRipper.Service.Singletons;
 
 namespace NicheImageRipper.Service.Controllers;
 
-[Authorize(AuthenticationSchemes = "ApiKey")]
+[Authorize(AuthenticationSchemes = ApiConstants.ApiKeyScheme)]
 [ApiController]
 [Route("api/version")]
 public class VersionController(ILogger<VersionController> logger, INicheImageRipperSingleton nicheImageRipperSingleton)

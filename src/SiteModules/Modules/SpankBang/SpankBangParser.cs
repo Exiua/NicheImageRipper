@@ -142,7 +142,7 @@ public class SpankBangParser : HtmlParser, IHtmlParser
                 break;
             }
 
-            await Sleep(250, cancellationToken: cancellationToken);
+            await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
         }
 
         var settingsButton =

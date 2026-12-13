@@ -69,7 +69,7 @@ public class Hanime1Parser : HtmlParser, IHtmlParser, INormalizingHtmlParser
                 Logger.Information("Parsing entry {Entry} ({Index}/{Total})", entry, i + 1, entries.Count);
                 var url = await GetVideoUrl(client, entry, cancellationToken: cancellationToken);
                 images.Add(url);
-                await Sleep(250, cancellationToken: cancellationToken);
+                await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
             }
         }
         else
@@ -102,7 +102,7 @@ public class Hanime1Parser : HtmlParser, IHtmlParser, INormalizingHtmlParser
                     throw new RipperException("Failed to find download button after multiple attempts.");
                 }
 
-                await Sleep(250, cancellationToken);
+                await Sleep(UiSettleDelay, cancellationToken);
             }
             else
             {

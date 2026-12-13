@@ -17,10 +17,10 @@ public class GuiThinConfig
     public string ApiKey { get; set; } = "";
     public string EndpointUri { get; set; } = "";
     
-    public double NameWidth { get; set; } = 530;
-    public double UrlWidth { get; set; } = 530;
-    public double DateWidth { get; set; } = 150;
-    public double CountWidth { get; set; } = 100;
+    public double NameWidth { get; set; } = HistoryColumnWidths.DefaultNameWidth;
+    public double UrlWidth { get; set; } = HistoryColumnWidths.DefaultUrlWidth;
+    public double DateWidth { get; set; } = HistoryColumnWidths.DefaultDateWidth;
+    public double CountWidth { get; set; } = HistoryColumnWidths.DefaultCountWidth;
 
     public LogDisplaySettings LogDisplay { get; set; } = new();
 

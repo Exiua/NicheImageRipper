@@ -47,7 +47,7 @@ public class XxxTubeParser : HtmlParser, IHtmlParser
                     catch (UnknownErrorException)
                     {
                         // Delay needed to avoid Selenium's "tried to run command without establishing a connection" error
-                        await Sleep(250, cancellationToken);
+                        await Sleep(UiSettleDelay, cancellationToken);
                         CleanTabs("x-x-x.tube");
                     }
                 }
@@ -67,7 +67,7 @@ public class XxxTubeParser : HtmlParser, IHtmlParser
                         throw new RipperException("Video element not found.");
                     }
 
-                    await Task.Delay(250, cancellationToken);
+                    await Task.Delay(UiSettleDelay, cancellationToken);
                 }
 
                 var video = Driver.FindElement(By.XPath("//video"));
@@ -82,7 +82,7 @@ public class XxxTubeParser : HtmlParser, IHtmlParser
                 var lazyLoadArgs = new LazyLoadArgs()
                 {
                     ScrollBy = true,
-                    Increment = 1250,
+                    Increment = LazyLoadArgs.FineIncrement,
                     ScrollPauseTime = 500
                 };
                 var soup = await Soupify(lazyLoadArgs: lazyLoadArgs, cancellationToken: cancellationToken);

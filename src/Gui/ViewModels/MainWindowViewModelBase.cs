@@ -732,7 +732,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
                     Logger.LogInformation("Update available: {LatestVersion} (current {CurrentVersion})",
                         result.LatestVersion, result.CurrentVersion);
                     Notify($"Update available: v{result.LatestVersion} (current v{result.CurrentVersion})",
-                        "Check For Updates", NotificationType.Information, 8000);
+                        "Check For Updates", NotificationType.Information, ISnackbar.ActionableExpirationMs);
                     break;
             }
         }
@@ -1140,7 +1140,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
 
         SetProgressError();
         Notify("Ripping stopped: not enough disk space. The queue was kept; free up space, then select Rip to continue.",
-            "Ripping stopped", NotificationType.Error, 15000);
+            "Ripping stopped", NotificationType.Error, ISnackbar.BlockingErrorExpirationMs);
     }
 
     private void UpdateProgressDisplay()
@@ -1381,8 +1381,8 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         Dispatcher.UIThread.Post(() => ProgressErrored?.Invoke());
     }
 
-    private void Notify(string message, string title = "Snackbar", NotificationType type = NotificationType.Information,
-                        long expirationMs = 3000)
+    private void Notify(string message, string title = ISnackbar.DefaultTitle, NotificationType type = NotificationType.Information,
+                        long expirationMs = ISnackbar.DefaultExpirationMs)
     {
         OnNotification?.Invoke(message, title, type, expirationMs);
     }

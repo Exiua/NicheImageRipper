@@ -31,7 +31,7 @@ public class JieAvParser : HtmlParser, IHtmlParser
             var videoLinks = capturer.GetNewVideoLinks();
             if (videoLinks.Count == 0)
             {
-                await Sleep(250, cancellationToken: cancellationToken);
+                await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
                 continue;
             }
 

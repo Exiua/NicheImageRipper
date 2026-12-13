@@ -20,7 +20,7 @@ public class Cosplay69Parser : HtmlParser, IHtmlParser
     /// <returns>A RipInfo object containing the image links and the directory name</returns>
     public override async Task<RipInfo> Parse(CancellationToken cancellationToken = default)
     {
-        var soup = await Soupify( /*delay: 5000, */lazyLoadArgs: new LazyLoadArgs { ScrollBy = true, Increment = 1250 }, cancellationToken: cancellationToken);
+        var soup = await Soupify( /*delay: 5000, */lazyLoadArgs: new LazyLoadArgs { ScrollBy = true, Increment = LazyLoadArgs.FineIncrement }, cancellationToken: cancellationToken);
         var dirName = soup.SelectSingleNodeOrThrow("//h1[@class='post-title entry-title']").InnerText;
         List<StringFileLinkWrapper> images;
         var video = soup.SelectSingleNode("//iframe");

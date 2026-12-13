@@ -23,7 +23,7 @@ public class HentaiClubParser : HtmlParser, IHtmlParser
     /// <returns>A RipInfo object containing the image links and the directory name</returns>
     public override async Task<RipInfo> Parse(CancellationToken cancellationToken = default)
     {
-        await LazyLoad(new LazyLoadArgs { ScrollBy = true, Increment = 1250 }, cancellationToken: cancellationToken);
+        await LazyLoad(new LazyLoadArgs { ScrollBy = true, Increment = LazyLoadArgs.FineIncrement }, cancellationToken: cancellationToken);
         var soup = await Soupify(cancellationToken: cancellationToken);
         var dirName = soup.SelectSingleNodeOrThrow("//span[@class='post-info-text']").InnerText;
         var images = soup.SelectSingleNodeOrThrow("//div[@id='masonry']").SelectNodesOrThrow("./div")

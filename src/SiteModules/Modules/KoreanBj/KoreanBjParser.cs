@@ -94,7 +94,7 @@ public class KoreanBjParser : HtmlParser, IHtmlParser
             if (videos.Count == 0)
             {
                 i++;
-                await Sleep(250, cancellationToken);
+                await Sleep(UiSettleDelay, cancellationToken);
                 if (i % 4 == 0)
                 {
                     Logger.Debug("Refreshing page to find video link");
@@ -172,7 +172,7 @@ public class KoreanBjParser : HtmlParser, IHtmlParser
             var videos = capturer.GetNewVideoLinks();
             if (videos.Count == 0)
             {
-                await Sleep(250, cancellationToken);
+                await Sleep(UiSettleDelay, cancellationToken);
                 if (i % 4 == 0)
                 {
                     Logger.Debug("Refreshing page to find video link");
@@ -222,7 +222,7 @@ public class KoreanBjParser : HtmlParser, IHtmlParser
                 var videos = capturer.GetNewVideoLinks();
                 if (videos.Count == 0)
                 {
-                    await Sleep(250, cancellationToken);
+                    await Sleep(UiSettleDelay, cancellationToken);
                     if (i % 4 == 0)
                     {
                         Logger.Debug("Refreshing page to find video link");

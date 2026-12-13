@@ -91,7 +91,7 @@ public class NoodleMagazineParser : HtmlParser, IHtmlParser
                 }
             }
 
-            await Sleep(250, cancellationToken: cancellationToken);
+            await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
             Logger.Debug("Finding settings button");
             success = await TryClickElementByXPath("//div[@class='jw-icon jw-icon-inline jw-button-color jw-reset jw-icon-settings jw-settings-submenu-button']", cancellationToken: cancellationToken);
             if (!success)
@@ -100,7 +100,7 @@ public class NoodleMagazineParser : HtmlParser, IHtmlParser
                 continue;
             }
 
-            await Sleep(250, cancellationToken: cancellationToken);
+            await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
             Logger.Debug("Finding highest quality button");
             success = await TryClickElementByXPath("//div[@id='jw-player_box-settings-submenu-quality']//button", cancellationToken: cancellationToken);
             if (!success)
@@ -116,7 +116,7 @@ public class NoodleMagazineParser : HtmlParser, IHtmlParser
                 continue;
             }
 
-            await Sleep(250, cancellationToken: cancellationToken);
+            await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
             break;
         }
 

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using NicheImageRipper.Core.Logging;
 using NicheImageRipper.Sdk.Utility;
+using NicheImageRipper.Service;
 using NicheImageRipper.Service.Configuration;
 using NicheImageRipper.Service.Handlers;
 using NicheImageRipper.Service.Models.WebSocket;
@@ -39,8 +40,8 @@ try
     builder.Services.AddScoped<IApiKeyService, ApiKeyService>();
 
     builder.Services
-           .AddAuthentication("ApiKey")
-           .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>("ApiKey", null);
+           .AddAuthentication(ApiConstants.ApiKeyScheme)
+           .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiConstants.ApiKeyScheme, null);
 
     builder.Host.UseSerilog((_, services, configuration) =>
     {
@@ -81,7 +82,7 @@ try
 
     // Clients pick the log events they want with ?logLevel=<level> and can change it later by sending a
     // WsClientMessage of type SetLogLevel
-    app.Map("/ws/events", async context =>
+    app.Map(ApiConstants.EventsPath, async context =>
         {
             if (!context.WebSockets.IsWebSocketRequest)
             {
@@ -109,7 +110,7 @@ try
         })
        .RequireAuthorization(new AuthorizeAttribute
         {
-            AuthenticationSchemes = "ApiKey"
+            AuthenticationSchemes = ApiConstants.ApiKeyScheme
         });
 
     app.Lifetime.ApplicationStarted.Register(() => WarnAboutPlainHttp(app));

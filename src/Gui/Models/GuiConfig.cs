@@ -21,8 +21,14 @@ public class LogDisplaySettings
 
 public class HistoryColumnWidths
 {
-    public double NameWidth { get; set; } = 530;
-    public double UrlWidth { get; set; } = 530;
-    public double DateWidth { get; set; } = 150;
-    public double CountWidth { get; set; } = 100;
+    // Shared with GuiThinConfig, which stores the same widths as top-level properties
+    public const double DefaultNameWidth = 530;
+    public const double DefaultUrlWidth = 530;
+    public const double DefaultDateWidth = 150;
+    public const double DefaultCountWidth = 100;
+
+    public double NameWidth { get; set; } = DefaultNameWidth;
+    public double UrlWidth { get; set; } = DefaultUrlWidth;
+    public double DateWidth { get; set; } = DefaultDateWidth;
+    public double CountWidth { get; set; } = DefaultCountWidth;
 }

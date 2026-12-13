@@ -27,7 +27,7 @@ public class KnitParser : HtmlParser, IHtmlParser
         var lazyLoadArgs = new LazyLoadArgs
         {
             ScrollBy = true,
-            Increment = 1250,
+            Increment = LazyLoadArgs.FineIncrement,
             ScrollPauseTime = 2500
         };
         var agreeButton = Driver.TryFindElement(By.XPath("//button[@id='agree-over18']"));

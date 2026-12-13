@@ -13,7 +13,7 @@ public class ApiKeyAuthenticationHandler(
     IApiKeyService apiKeyService)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
-    private const string HeaderName = "X-API-Key";
+    private const string HeaderName = ApiConstants.ApiKeyHeader;
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {

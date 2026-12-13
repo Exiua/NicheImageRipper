@@ -14,6 +14,9 @@ public static class AppData
 {
     public const string DirectoryVariable = "NIR_DATA_DIR";
 
+    /// <summary>The SQLite database holding history, gallery state and partial saves, relative to the data folder.</summary>
+    public const string DatabaseFileName = "NicheImageRipper.db";
+
     public static string Directory
     {
         get;

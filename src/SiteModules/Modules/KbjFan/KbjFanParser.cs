@@ -42,7 +42,7 @@ public class KbjFanParser : HtmlParser, IHtmlParser
 
             Driver.ClearCookies();
             Driver.Refresh(true);
-            await Sleep(250, cancellationToken: cancellationToken);
+            await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
         }
 
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);

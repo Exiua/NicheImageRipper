@@ -30,7 +30,7 @@ public class RedGifsParser : HtmlParser, IHtmlParser
     {
         await Sleep(3000, cancellationToken: cancellationToken);
         const string baseRequest = "https://api.redgifs.com/v2/gifs?ids=";
-        await LazyLoad(scrollBy: true, increment: 1250, cancellationToken: cancellationToken);
+        await LazyLoad(scrollBy: true, increment: LazyLoadArgs.FineIncrement, cancellationToken: cancellationToken);
         var soup = await Soupify(cancellationToken: cancellationToken);
         var dirName = soup.SelectSingleNodeOrThrow("//h1[@class='userName']").InnerText;
         var images = new List<StringFileLinkWrapper>();

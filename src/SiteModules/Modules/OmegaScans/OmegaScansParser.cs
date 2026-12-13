@@ -15,6 +15,9 @@ public class OmegaScansParser : HtmlParser, IHtmlParser
     public static string ParserName => "omegascans";
     public static string[] SupportedUrls => ["https://omegascans.org/"];
 
+    /// <summary>Chapters requested per page of the chapter API.</summary>
+    private const int ChaptersPerPage = 30;
+
     public OmegaScansParser(WebDriver driver,  Dictionary<string, string> requestHeaders, FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver,  requestHeaders, IHtmlParser.GetFilenameScheme<OmegaScansParser>(filenameScheme))
     {
     }
@@ -36,7 +39,7 @@ public class OmegaScansParser : HtmlParser, IHtmlParser
         await using var bidi = b;
         Driver.Refresh();
         Logger.Debug("Waiting for chapter list to load");
-        var soup = await Soupify(xpath: chapterListXpath, xpathTimeout: 60, lazyLoadArgs: lazyLoadArgs, cancellationToken: cancellationToken);
+        var soup = await Soupify(xpath: chapterListXpath, xpathTimeout: LongElementTimeout, lazyLoadArgs: lazyLoadArgs, cancellationToken: cancellationToken);
         var dirName = soup.SelectSingleNodeOrThrow("//h1").InnerText;
         var chapterCountStr = soup.SelectSingleNodeOrThrow("//span[normalize-space(.)='Total chapters']/following-sibling::span").InnerText;
         var chapterCount = int.Parse(chapterCountStr.Trim().Split(' ')[0]);
@@ -62,7 +65,7 @@ public class OmegaScansParser : HtmlParser, IHtmlParser
         while (true)
         {
             Logger.Information("Fetching chapter list page {page}", page);
-            var response = await client.GetAsync($"https://api.omegascans.org/chapter/query?page={page}&perPage=30&series_id={seriesId}");
+            var response = await client.GetAsync($"https://api.omegascans.org/chapter/query?page={page}&perPage={ChaptersPerPage}&series_id={seriesId}");
             page++;
             response.EnsureSuccessStatusCode();
             var chapterResponse = await response.Content.ReadFromJsonAsync<GetChapterResponse>(cancellationToken: cancellationToken);
@@ -115,7 +118,7 @@ public class OmegaScansParser : HtmlParser, IHtmlParser
 
             var imgs = post.SelectNodesOrThrow(".//img[@src]").Select(img => img.GetNullableSrc() ?? img.GetAttributeValue("data-src"));
             images.AddRange(imgs.ToStringFileLinks());
-            await Sleep(250, cancellationToken: cancellationToken);
+            await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
         }
 
         // Files are numbered per chapter, so original will have the files overwrite each other

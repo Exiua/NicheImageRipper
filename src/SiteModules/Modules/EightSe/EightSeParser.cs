@@ -143,7 +143,7 @@ public class EightSeParser : HtmlParser, IHtmlParser, ICacheOwner
 
             //nextButton.Click();
             Driver.Click(nextButton);
-            await Sleep(250, cancellationToken); // Wait for the next video to load
+            await Sleep(UiSettleDelay, cancellationToken); // Wait for the next video to load
         }
 
         return videos;

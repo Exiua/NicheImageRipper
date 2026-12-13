@@ -23,7 +23,7 @@ public class ApComicsParser : HtmlParser, IHtmlParser
     /// <returns>A RipInfo object containing the image links and the directory name</returns>
     public override async Task<RipInfo> Parse(CancellationToken cancellationToken = default)
     {
-        await WaitForElement("//ul[@class='main version-chap no-volumn']/li/a", timeout: 60,
+        await WaitForElement("//ul[@class='main version-chap no-volumn']/li/a", timeout: LongElementTimeout,
             cancellationToken: cancellationToken);
         var soup = await Soupify(cancellationToken: cancellationToken);
         var dirName = soup.SelectSingleNodeOrThrow("//div[@class='post-title']/h1").InnerText;

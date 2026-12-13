@@ -5,6 +5,7 @@ using Google.Apis.Drive.v3;
 using Google.Apis.Services;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Enums;
+using NicheImageRipper.Sdk.Utility;
 using Serilog;
 using File = Google.Apis.Drive.v3.Data.File;
 
@@ -33,7 +34,7 @@ public static class GDriveHelper
             return _service ??= new DriveService(new BaseClientService.Initializer
             {
                 HttpClientInitializer = await GoogleAuth.GDriveAuthenticate(),
-                ApplicationName = "NicheImageRipper"
+                ApplicationName = AppUserAgent.Name
             });
         }
         finally

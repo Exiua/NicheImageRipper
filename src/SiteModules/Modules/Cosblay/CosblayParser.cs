@@ -28,7 +28,7 @@ public class CosblayParser : HtmlParser, IHtmlParser
         var lazyLoadArgs = new LazyLoadArgs
         {
             ScrollBy = true,
-            Increment = 1250,
+            Increment = LazyLoadArgs.FineIncrement,
         };
         var soup = await Soupify(lazyLoadArgs: lazyLoadArgs, delay: 250, cancellationToken: cancellationToken);
         var dirName = soup.SelectSingleNodeOrThrow("//h1[@class='entry-title']").InnerText;

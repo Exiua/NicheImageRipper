@@ -57,7 +57,7 @@ public class XChinaParser : HtmlParser, IHtmlParser
                 var vidSrc = GetVideoUrl(soup);
                 while (vidSrc == prevUrl)
                 {
-                    await Sleep(250, cancellationToken: cancellationToken);
+                    await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
                     // var vidNode = Driver.FindElement(By.XPath("//video"));
                     // vidSrc = vidNode.GetSrc()!;
                     soup = await Soupify(cancellationToken: cancellationToken);

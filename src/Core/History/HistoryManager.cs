@@ -15,7 +15,7 @@ namespace NicheImageRipper.Core.History;
 /// </summary>
 public class HistoryManager : IDisposable
 {
-    private static readonly string ConnectionString = $"Data Source={AppData.GetPathForWrite("NicheImageRipper.db")}";
+    private static readonly string ConnectionString = $"Data Source={AppData.GetPathForWrite(AppData.DatabaseFileName)}";
 
     private static readonly ILogger Logger = Log.ForContext<HistoryManager>();
 

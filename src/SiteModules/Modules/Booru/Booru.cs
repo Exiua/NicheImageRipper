@@ -1,5 +1,6 @@
 using NicheImageRipper.Sdk.Configuration;
 using NicheImageRipper.Sdk.Exceptions;
+using NicheImageRipper.Sdk.Utility;
 
 namespace NicheImageRipper.SiteModules.Modules.Booru;
 
@@ -108,7 +109,7 @@ public static class BooruExtensionMethods
                 Limit = 200,
                 Headers = new Dictionary<string, string>
                 {
-                    {"User-Agent", "NicheImageRipper"}
+                    {RequestHeaderKeys.UserAgent, AppUserAgent.Name}
                 }
             },
             Booru.Gelbooru => new BooruMetadata
@@ -141,7 +142,7 @@ public static class BooruExtensionMethods
                 Limit = 100,
                 Headers = new Dictionary<string, string>
                 {
-                    {"User-Agent", Config.Instance.UserAgent}
+                    {RequestHeaderKeys.UserAgent, Config.Instance.UserAgent}
                 }
             },
             Booru.E621 => new BooruMetadata
@@ -154,7 +155,7 @@ public static class BooruExtensionMethods
                 Limit = 320,
                 Headers = new Dictionary<string, string>
                 {
-                    {"User-Agent", "NicheImageRipper"}
+                    {RequestHeaderKeys.UserAgent, AppUserAgent.Name}
                 },
                 JsonObjectNavigationToArray = ["posts"],
                 JsonObjectNavigationToUrl = ["file", "url"],

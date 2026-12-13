@@ -7,7 +7,7 @@ using NicheImageRipper.Service.Singletons;
 
 namespace NicheImageRipper.Service.Controllers;
 
-[Authorize(AuthenticationSchemes = "ApiKey")]
+[Authorize(AuthenticationSchemes = ApiConstants.ApiKeyScheme)]
 [ApiController]
 [Route("api/history")]
 public partial class HistoryController(

@@ -1,4 +1,5 @@
 using NicheImageRipper.Sdk.SiteParsing;
+using NicheImageRipper.Sdk.Utility;
 
 namespace NicheImageRipper.SiteModules.Modules.Booru;
 
@@ -6,5 +7,5 @@ namespace NicheImageRipper.SiteModules.Modules.Booru;
 public sealed class DonmaiUserAgentRule : IUserAgentRule
 {
     public IReadOnlyList<string> Domains => ["donmai.us"];
-    public string UserAgent => "NicheImageRipper";
+    public string UserAgent => AppUserAgent.Name;
 }

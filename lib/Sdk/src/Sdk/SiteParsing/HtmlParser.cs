@@ -39,6 +39,18 @@ public abstract class HtmlParser : IDisposable
 
     protected static GeneralConfig Config => Configuration.Config.Instance;
 
+    /// <summary>Milliseconds to let the page settle after a click, navigation or failed poll before looking again.</summary>
+    public const int UiSettleDelay = 250;
+
+    /// <summary>Seconds to wait for an element before giving up, unless a parser picks its own.</summary>
+    protected const int DefaultElementTimeout = 10;
+
+    /// <summary>Seconds to wait for an element on pages that are known to load slowly.</summary>
+    protected const int LongElementTimeout = 60;
+
+    /// <summary>Polls without a new playlist link before <see cref="WaitForPlaylist"/> reloads the page.</summary>
+    private const int PlaylistPollsBeforeRefresh = 50;
+
     protected WebDriver WebDriver { get; }
     public bool Interrupted { get; set; }
     public float SleepTime { get; set; }
@@ -187,7 +199,7 @@ public abstract class HtmlParser : IDisposable
     /// <param name="cancellationToken">Cancellation token to cancel the operation</param>
     /// <returns>Parsed HtmlNode object</returns>
     protected async Task<HtmlNode> Soupify(int delay = 0, LazyLoadArgs? lazyLoadArgs = null, string xpath = "",
-                                           int xpathTimeout = 10, CancellationToken cancellationToken = default)
+                                           int xpathTimeout = DefaultElementTimeout, CancellationToken cancellationToken = default)
     {
         if (delay > 0)
         {
@@ -223,7 +235,7 @@ public abstract class HtmlParser : IDisposable
     /// <returns>Parsed HtmlNode object</returns>
     protected async Task<HtmlNode> Soupify(string url, int delay = 0, LazyLoadArgs? lazyLoadArgs = null,
                                            string xpath = "", bool urlString = true, ICookieJar? cookies = null,
-                                           int xpathTimeout = 10, CancellationToken cancellationToken = default)
+                                           int xpathTimeout = DefaultElementTimeout, CancellationToken cancellationToken = default)
     {
         if (!urlString)
         {
@@ -305,7 +317,7 @@ public abstract class HtmlParser : IDisposable
     /// <param name="timeout">Timeout (in seconds) for the wait (-1 for no timeout)</param>
     /// <param name="cancellationToken">Cancellation token to cancel the operation</param>
     /// <returns>The tag name of the found element, or null if the timeout is reached</returns>
-    protected async Task<string?> WaitForElement(string xpath, float delay = 0.1f, float timeout = 10,
+    protected async Task<string?> WaitForElement(string xpath, float delay = 0.1f, float timeout = DefaultElementTimeout,
                                                  CancellationToken cancellationToken = default)
     {
         var timeoutSpan = TimeSpan.FromSeconds(timeout);
@@ -313,7 +325,7 @@ public abstract class HtmlParser : IDisposable
         var found = Driver.FindElements(By.XPath(xpath));
         while (found.Count == 0)
         {
-            await Task.Delay((int)(delay * 1000), cancellationToken);
+            await Task.Delay(TimeSpan.FromSeconds(delay), cancellationToken);
             var currTime = DateTime.Now;
             // ReSharper disable once CompareOfFloatsByEqualityOperator
             if (timeout == -1)
@@ -454,7 +466,7 @@ public abstract class HtmlParser : IDisposable
     }
 
     protected static async Task<T> RetryUntil<T>(Func<Task<T>> func, Func<T, bool> successCondition,
-                                                 string errorMessage, int delay = 250,
+                                                 string errorMessage, int delay = UiSettleDelay,
                                                  CancellationToken cancellationToken = default)
     {
         var maxAttempts = Config.GetMaxAttempts();
@@ -506,11 +518,12 @@ public abstract class HtmlParser : IDisposable
     /// </summary>
     /// <param name="scrollBy">Whether to scroll through the page or instantly scroll to the bottom</param>
     /// <param name="increment">Distance to scroll by each iteration</param>
-    /// <param name="scrollPauseTime">Seconds to wait between each scroll</param>
+    /// <param name="scrollPauseTime">Milliseconds to wait between each scroll</param>
     /// <param name="scrollBack">Distance to scroll back by after reaching the bottom of the page</param>
     /// <param name="rescroll">Whether scrolling through the page again</param>
     /// <param name="cancellationToken">Cancellation token to cancel the operation</param>
-    protected async Task LazyLoad(bool scrollBy = false, int increment = 2500, int scrollPauseTime = 500,
+    protected async Task LazyLoad(bool scrollBy = false, int increment = LazyLoadArgs.DefaultIncrement,
+                                  int scrollPauseTime = LazyLoadArgs.DefaultScrollPauseTime,
                                   int scrollBack = 0, bool rescroll = false,
                                   CancellationToken cancellationToken = default)
     {
@@ -558,7 +571,8 @@ public abstract class HtmlParser : IDisposable
         }
     }
 
-    protected async Task LazyLoad(By elementToFind, int increment = 1250, int scrollPauseTime = 500,
+    protected async Task LazyLoad(By elementToFind, int increment = LazyLoadArgs.FineIncrement,
+                                  int scrollPauseTime = LazyLoadArgs.DefaultScrollPauseTime,
                                   CancellationToken cancellationToken = default)
     {
         var scrollScript = $"window.scrollBy({{top: {increment}, left: 0, behavior: 'smooth'}});";
@@ -574,7 +588,7 @@ public abstract class HtmlParser : IDisposable
         }
     }
 
-    protected void ScrollPage(int distance = 1250)
+    protected void ScrollPage(int distance = LazyLoadArgs.FineIncrement)
     {
         var currHeight = (long)(Driver.ExecuteScript("return window.pageYOffset") ?? 0);
         var scrollScript = $"window.scrollBy({{top: {currHeight + distance}, left: 0, behavior: 'smooth'}});";
@@ -596,13 +610,13 @@ public abstract class HtmlParser : IDisposable
             if (links.Count == 0)
             {
                 i++;
-                if (i % 50 == 49)
+                if (i % PlaylistPollsBeforeRefresh == PlaylistPollsBeforeRefresh - 1)
                 {
                     Logger.Debug("No playlist links found yet, refreshing page...");
                     Driver.Refresh();
                 }
 
-                await Sleep(250, cancellationToken);
+                await Sleep(UiSettleDelay, cancellationToken);
                 continue;
             }
 

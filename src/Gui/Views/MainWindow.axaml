@@ -158,7 +158,7 @@
                                                 </Border>
                                                 <TextBlock Grid.Row="0" Grid.Column="1" Margin="0,0,10,6" VerticalAlignment="Center"
                                                            Text="{Binding Url}" ToolTip.Tip="{Binding Url}"
-                                                           FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="13"
+                                                           FontFamily="{StaticResource MonospaceFont}" FontSize="13"
                                                            TextTrimming="CharacterEllipsis" Opacity="0.8" />
                                                 <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="10"
                                                             Margin="0,0,0,6">
@@ -198,7 +198,7 @@
                         </ListBox.KeyBindings>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="x:String">
-                                <TextBlock Text="{Binding}" FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="13"
+                                <TextBlock Text="{Binding}" FontFamily="{StaticResource MonospaceFont}" FontSize="13"
                                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}" />
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -280,7 +280,7 @@
                         </StackPanel>
                     </Grid>
                     <TextBox Grid.Row="1" x:Name="LogTextBox" Margin="0,0,0,8" IsReadOnly="True" AcceptsReturn="True"
-                             FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="13"
+                             FontFamily="{StaticResource MonospaceFont}" FontSize="13"
                              ScrollViewer.HorizontalScrollBarVisibility="Auto"
                              Classes.wrap="{Binding WrapLogLines}">
                         <TextBox.Styles>

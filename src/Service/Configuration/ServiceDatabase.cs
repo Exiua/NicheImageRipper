@@ -10,14 +10,14 @@ public static class ServiceDatabase
     public const string ConnectionStringName = "DefaultConnection";
 
     /// <summary>
-    ///     <c>ConnectionStrings:DefaultConnection</c> if set, otherwise <c>NicheImageRipper.db</c> in the data folder
+    ///     <c>ConnectionStrings:DefaultConnection</c> if set, otherwise <see cref="AppData.DatabaseFileName"/> in the data folder
     ///     (<see cref="AppData"/>), the same database Core keeps its history in.
     /// </summary>
     public static string GetConnectionString(IConfiguration configuration)
     {
         var configured = configuration.GetConnectionString(ConnectionStringName);
         return string.IsNullOrWhiteSpace(configured)
-            ? $"Data Source={AppData.GetPathForWrite("NicheImageRipper.db")}"
+            ? $"Data Source={AppData.GetPathForWrite(AppData.DatabaseFileName)}"
             : configured;
     }
 

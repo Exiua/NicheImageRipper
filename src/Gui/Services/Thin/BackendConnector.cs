@@ -17,6 +17,7 @@ using NicheImageRipper.Gui.Models.Thin;
 using NicheImageRipper.Sdk.Configuration;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Utility;
+using NicheImageRipper.Service;
 using NicheImageRipper.Service.Models.Requests;
 using NicheImageRipper.Service.Models.Responses;
 using NicheImageRipper.Service.Models.WebSocket;
@@ -27,6 +28,9 @@ namespace NicheImageRipper.Gui.Services.Thin;
 public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDisposable
 {
     private static string ConfigFilename => AppData.GetPath("config.json");
+
+    /// <summary>Chunk size for WebSocket reads; larger messages are assembled from several chunks.</summary>
+    private const int WebSocketReceiveBufferSize = 8192;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
@@ -77,8 +81,8 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
         var baseUri = new Uri(EndpointUri);
         var uri = new Uri(baseUri, path);
         var request = new HttpRequestMessage(method, uri);
-        request.Headers.Remove("X-API-Key");
-        request.Headers.Add("X-API-Key", ApiKey);
+        request.Headers.Remove(ApiConstants.ApiKeyHeader);
+        request.Headers.Add(ApiConstants.ApiKeyHeader, ApiKey);
         return request;
     }
 
@@ -278,12 +282,12 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
         EnsureConfigured();
         _webSocket.Dispose();
         var socket = new ClientWebSocket();
-        socket.Options.SetRequestHeader("X-API-Key", ApiKey);
+        socket.Options.SetRequestHeader(ApiConstants.ApiKeyHeader, ApiKey);
         var baseUri = new Uri(EndpointUri.TrimEnd('/'));
         var wsUri = new UriBuilder(baseUri)
         {
             Scheme = baseUri.Scheme == Uri.UriSchemeHttps ? "wss" : "ws",
-            Path = "ws/events",
+            Path = ApiConstants.EventsPath,
             Query = $"logLevel={LogLevel}",
         }.Uri;
         await socket.ConnectAsync(wsUri, cancellationToken);
@@ -332,7 +336,7 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
 
     private async Task ReceiveLoopAsync(ClientWebSocket socket, CancellationToken cancellationToken)
     {
-        var buffer = new byte[8192];
+        var buffer = new byte[WebSocketReceiveBufferSize];
         var segment = new ArraySegment<byte>(buffer);
         while (!cancellationToken.IsCancellationRequested && socket.State == WebSocketState.Open)
         {

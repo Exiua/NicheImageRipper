@@ -26,7 +26,7 @@ public class ThreeHentaiParser : HtmlParser, IHtmlParser
         var lazyLoadArgs = new LazyLoadArgs
         {
             ScrollBy = true,
-            Increment = 1250,
+            Increment = LazyLoadArgs.FineIncrement,
         };
         var soup = await Soupify(lazyLoadArgs: lazyLoadArgs, cancellationToken: cancellationToken);
         var dirName = soup.SelectSingleNodeOrThrow("//h1[@class='text-left font-weight-bold']").InnerText;

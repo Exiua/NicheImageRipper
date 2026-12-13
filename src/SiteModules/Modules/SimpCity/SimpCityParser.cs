@@ -102,7 +102,7 @@ public class SimpCityParser : HtmlParser, IHtmlParser, ICacheOwner
 
                 images.InsertRange(index, info.Urls.ToStringFileLinks());
                 offset += info.Urls.Count;
-                await Sleep(250, cancellationToken: cancellationToken);
+                await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
             }
         }
     }
@@ -141,7 +141,7 @@ public class SimpCityParser : HtmlParser, IHtmlParser, ICacheOwner
         var lazyLoadArgs = new LazyLoadArgs
         {
             ScrollBy = true,
-            Increment = 1250,
+            Increment = LazyLoadArgs.FineIncrement,
             ScrollPauseTime = 1000
         };
 

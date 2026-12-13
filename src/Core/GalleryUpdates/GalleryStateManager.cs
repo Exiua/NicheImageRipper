@@ -20,7 +20,7 @@ public sealed class GalleryStateManager
 {
     private static readonly string ConnectionString = new SQLiteConnectionStringBuilder
     {
-        DataSource = AppData.GetPathForWrite("NicheImageRipper.db"),
+        DataSource = AppData.GetPathForWrite(AppData.DatabaseFileName),
         ForeignKeys = true,
     }.ToString();
 

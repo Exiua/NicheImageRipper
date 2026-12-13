@@ -11,7 +11,9 @@ namespace NicheImageRipper.Sdk.FileDownloading;
 
 public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
 {
-    private const int MillisecondsInSecond = 1000;
+
+    /// <summary>Bytes read from the response per write; the size .NET's own stream copies use.</summary>
+    private const int DownloadBufferSize = 81920;
 
     /// <summary>Pause after a forced disconnect from a domain without an <see cref="IRateLimitRule"/> to back off.</summary>
     private static readonly TimeSpan DefaultForcedDisconnectBackoff = TimeSpan.FromSeconds(5);
@@ -114,7 +116,7 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
         }
 
         var url = link.Url;
-        await Task.Delay((int)(context.SleepTime * MillisecondsInSecond), cancellationToken);
+        await Task.Delay(TimeSpan.FromSeconds(context.SleepTime), cancellationToken);
 
         var headerModifier = context.HeaderModifiers.FirstOrDefault(m => m.AppliesTo(url, link, context));
         IReadOnlyDictionary<string, string?>? restoreMap = null;
@@ -334,7 +336,7 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
             resumeFrom > 0 ? FileMode.Append : FileMode.Create,
             FileAccess.Write,
             FileShare.None);
-        var buffer = new byte[4096];
+        var buffer = new byte[DownloadBufferSize];
         var totalSize = 0L;
         var lastActivity = DateTime.UtcNow;
 

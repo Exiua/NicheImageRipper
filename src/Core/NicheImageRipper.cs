@@ -567,6 +567,8 @@ public partial class NicheImageRipper : IDisposable
     }
 
     private static readonly Version UnknownVersion = new(0, 0, 0);
+    private const string LatestReleaseUrl = "https://api.github.com/repos/Exiua/NicheImageRipper/releases/latest";
+    private static readonly TimeSpan UpdateCheckTimeout = TimeSpan.FromSeconds(15);
     private Version? _latestVersion;
 
     /// <summary>
@@ -605,13 +607,12 @@ public partial class NicheImageRipper : IDisposable
     private static async Task<Version> GetLatestVersion(CancellationToken cancellationToken = default)
     {
         using var client = new HttpClient();
-        client.Timeout = TimeSpan.FromSeconds(15);
-        client.DefaultRequestHeaders.Add("User-Agent",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36");
+        client.Timeout = UpdateCheckTimeout;
+        // GitHub's API asks clients to identify themselves rather than pose as a browser
+        client.DefaultRequestHeaders.Add(RequestHeaderKeys.UserAgent, AppUserAgent.WithContact);
         try
         {
-            var response = await client.GetAsync("https://api.github.com/repos/Exiua/NicheImageRipper/releases/latest",
-                cancellationToken);
+            var response = await client.GetAsync(LatestReleaseUrl, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 return UnknownVersion;

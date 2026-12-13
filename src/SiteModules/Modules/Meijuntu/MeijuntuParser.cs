@@ -38,7 +38,7 @@ public class MeijuntuParser : HtmlParser, IHtmlParser
                 soup = await Soupify($"{baseUrl}-{i + 2}.html", cancellationToken: cancellationToken);
             }
 
-            await Sleep(250, cancellationToken);
+            await Sleep(UiSettleDelay, cancellationToken);
         }
 
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);

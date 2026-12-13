@@ -519,7 +519,7 @@ public abstract class DotPartyParser : ParameterizedHtmlParser, IUpdatableHtmlPa
                 break;
             }
 
-            await Sleep(250, cancellationToken);
+            await Sleep(UiSettleDelay, cancellationToken);
         }
 
         return (dirName, posts);

@@ -7,7 +7,7 @@ using NicheImageRipper.Service.Singletons;
 
 namespace NicheImageRipper.Service.Controllers;
 
-[Authorize(AuthenticationSchemes = "ApiKey")]
+[Authorize(AuthenticationSchemes = ApiConstants.ApiKeyScheme)]
 [ApiController]
 [Route("api/queue")]
 public class QueueController(ILogger<QueueController> logger, INicheImageRipperSingleton nicheImageRipperSingleton) : ControllerBase

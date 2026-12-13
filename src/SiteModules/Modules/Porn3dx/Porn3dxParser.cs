@@ -43,7 +43,7 @@ public class Porn3dxParser : HtmlParser, IHtmlParser
         var lazyLoadArgs = new LazyLoadArgs
         {
             ScrollBy = true,
-            Increment = 1250,
+            Increment = LazyLoadArgs.FineIncrement,
             ScrollPauseTime = 1000
         };
 

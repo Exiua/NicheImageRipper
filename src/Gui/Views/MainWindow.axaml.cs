@@ -50,7 +50,7 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
         TitleBarTheme.Attach(this);
         Focusable = true;
         viewModel.OnNotification += Show;
-        _logRefreshTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background,
+        _logRefreshTimer = new DispatcherTimer(LogRefreshInterval, DispatcherPriority.Background,
             (_, _) => RefreshLogText());
         viewModel.ProgressChanged += (_, _) => UpdateTaskbarProgress();
         // A (0, 0) progress event means both "parsing" and "done", so follow the same state as the in-app bar
@@ -226,6 +226,8 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
 
     private bool _paused;
 
+    /// <summary>How often the log view picks up new entries, batching bursts of log events into one redraw.</summary>
+    private static readonly TimeSpan LogRefreshInterval = TimeSpan.FromMilliseconds(200);
     private readonly DispatcherTimer _logRefreshTimer;
     private ScrollViewer? _logScrollViewer;
     private long _renderedLogVersion = -1;
@@ -569,7 +571,7 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
         _paused = paused;
     }
 
-    private void Show(string message, string title = "Snackbar", NotificationType type = NotificationType.Information, long expirationMs = 3000)
+    private void Show(string message, string title = ISnackbar.DefaultTitle, NotificationType type = NotificationType.Information, long expirationMs = ISnackbar.DefaultExpirationMs)
     {
         Dispatcher.UIThread.Post(() =>
         {

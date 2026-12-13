@@ -67,7 +67,7 @@ public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
             {
                 Logger.Information("Parsing post {Current} of {Total}: {Url}", i + 1, posts.Count, post);
                 CurrentUrl = post;
-                await Task.Delay(250, cancellationToken);
+                await Task.Delay(UiSettleDelay, cancellationToken);
                 await WaitForElement("//iframe[@class='ab-rounded video-frame']", cancellationToken: cancellationToken);
                 var url = await GetVideoUrl(cancellationToken);
                 if (!url.IsNullOrEmpty())
@@ -162,12 +162,12 @@ public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
             }
             catch (StaleElementReferenceException)
             {
-                await Sleep(250, cancellationToken);
+                await Sleep(UiSettleDelay, cancellationToken);
             }
         }
 
         var maxAttempts = Config.GetMaxAttempts();
-        await Task.Delay(250, cancellationToken);
+        await Task.Delay(UiSettleDelay, cancellationToken);
         IWebElement? video = null;
         for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
@@ -227,7 +227,7 @@ public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
                 }
             }
 
-            await Task.Delay(250, cancellationToken);
+            await Task.Delay(UiSettleDelay, cancellationToken);
             video = Driver.TryFindElement(By.XPath("//video[@src]"));
             if (video is not null)
             {
