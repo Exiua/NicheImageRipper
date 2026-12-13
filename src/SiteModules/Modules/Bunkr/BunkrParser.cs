@@ -70,7 +70,7 @@ public class BunkrParser : ParameterizedHtmlParser, IHtmlParser
                 }
 
                 Logger.Debug("Post {index} of {total}: {href}", i + 1, imagePosts.Count, href);
-                const int maxRetries = 4;
+                var maxRetries = Config.GetMaxAttempts();
                 for (var j = 0; j < maxRetries; j++)
                 {
                     try

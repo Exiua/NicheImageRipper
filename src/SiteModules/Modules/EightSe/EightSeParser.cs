@@ -43,12 +43,12 @@ public class EightSeParser : HtmlParser, IHtmlParser, ICacheOwner
             }
             else
             {
-                (dirName, imageLinks, videos) = await ParseLinks();
+                (dirName, imageLinks, videos) = await ParseLinks(cancellationToken);
             }
         }
         else
         {
-            (dirName, imageLinks, videos) = await ParseLinks();
+            (dirName, imageLinks, videos) = await ParseLinks(cancellationToken);
         }
 
         if (!usingCache)
@@ -81,10 +81,10 @@ public class EightSeParser : HtmlParser, IHtmlParser, ICacheOwner
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);
     }
 
-    private async Task<(string, List<string>, List<string>)> ParseLinks()
+    private async Task<(string, List<string>, List<string>)> ParseLinks(CancellationToken cancellationToken)
     {
         var id = CurrentUrl.Split("/")[4].Remove("id-").Remove(".html");
-        var videos = await GetVideos();
+        var videos = await GetVideos(cancellationToken);
         var soup = await Soupify();
         var dirName =
             soup.SelectSingleNodeOrThrow("//div[@class='info-card photo-detail']//div[@class='text']").InnerText +
@@ -109,7 +109,7 @@ public class EightSeParser : HtmlParser, IHtmlParser, ICacheOwner
         return (dirName, imageLinks, videos);
     }
 
-    private async Task<List<string>> GetVideos()
+    private async Task<List<string>> GetVideos(CancellationToken cancellationToken)
     {
         var contentBox =
             Driver.TryFindElement(By.XPath("//div[@class='content-box']/div[@class='mp4-player-in-photo']"));
@@ -143,7 +143,7 @@ public class EightSeParser : HtmlParser, IHtmlParser, ICacheOwner
 
             //nextButton.Click();
             Driver.Click(nextButton);
-            await Sleep(250); // Wait for the next video to load
+            await Sleep(250, cancellationToken); // Wait for the next video to load
         }
 
         return videos;

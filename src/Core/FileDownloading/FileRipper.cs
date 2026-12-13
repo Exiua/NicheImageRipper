@@ -789,7 +789,7 @@ public class FileRipper : IUrlRipper
         }
     }
 
-    /// <summary>Downloads all items with up to <paramref name="maxConcurrent"/> in flight at once, retrying each item independently up to 4 attempts before recording it as failed.</summary>
+    /// <summary>Downloads all items with up to <paramref name="maxConcurrent"/> in flight at once, retrying each item independently up to <see cref="GeneralConfig.MaxRetries"/> attempts before recording it as failed.</summary>
     /// <param name="maxConcurrent">The maximum number of concurrent downloads.</param>
     /// <param name="completed">An array indicating which downloads have been completed.</param>
     /// <param name="fullPath">The full path where files will be saved.</param>
@@ -803,7 +803,7 @@ public class FileRipper : IUrlRipper
         var total = FolderInfo.NumUrls;
         var complete = 0;
         OnProgressChanged?.Invoke(1, total + 1);
-        const int maxAttempts = 4;
+        var maxAttempts = Config.GetMaxAttempts();
         var semaphore = new SemaphoreSlim(maxConcurrent, maxConcurrent);
 
         var tasks = FolderInfo.Urls.Select(async (link, i) =>
@@ -844,7 +844,7 @@ public class FileRipper : IUrlRipper
                         Logger.Warning(
                             "Error downloading {Index}, {Total} remaining: {Url}, retrying... ({Attempt}/{MaxAttempts})",
                             i + 1, total - complete, link.Url, attempt + 1, maxAttempts);
-                        await Sleep(1000, cancellationToken);
+                        await Task.Delay(Config.GetRetryDelay(), cancellationToken);
                     }
                 }
             }
@@ -910,7 +910,7 @@ public class FileRipper : IUrlRipper
                 await Sleep(1000, skipSource.Token);
             }
 
-            await Sleep((int)SleepTime * MillisecondsInSecond, skipSource.Token);
+            await Sleep((int)(SleepTime * MillisecondsInSecond), skipSource.Token);
             var filename = link.Filename;
             var imagePath = Path.Combine(fullPath, filename);
             var result = await DownloadFromList(link, imagePath, index, downloadStats, skipSource.Token);

@@ -27,7 +27,8 @@ public class QuatvnParser : HtmlParser, IHtmlParser
     public override async Task<RipInfo> Parse(CancellationToken cancellationToken = default)
     {
         HtmlNode soup = null!;
-        for (var i = 0; i < 4; i++)
+        var maxAttempts = Config.GetMaxAttempts();
+        for (var i = 0; i < maxAttempts; i++)
         {
             var startTime = DateTime.Now;
             soup = await Soupify(xpath: "//div[@class='fp-playlist']|//div[@class='fp-player']|//ul[@role='tablist']", xpathTimeout: 120, cancellationToken: cancellationToken);
@@ -44,7 +45,7 @@ public class QuatvnParser : HtmlParser, IHtmlParser
             }
 
             Logger.Debug("Unable to find playlist or tablist, refreshing page");
-            if (i == 3)
+            if (i == maxAttempts - 1)
             {
                 throw new RipperException("Failed to load page");
             }

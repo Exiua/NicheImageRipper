@@ -89,7 +89,7 @@ public class Hanime1Parser : HtmlParser, IHtmlParser, INormalizingHtmlParser
             throw new Exception($"Error retrieving video page: {errorResponse.Error}");
         }
 
-        const int maxAttempts = 4;
+        var maxAttempts = Config.GetMaxAttempts();
         HtmlNode? downloadButton = null;
         for (var i = 0; i < maxAttempts; i++)
         {

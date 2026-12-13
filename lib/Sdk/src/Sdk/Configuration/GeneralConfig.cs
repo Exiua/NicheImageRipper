@@ -145,6 +145,15 @@ public class GeneralConfig
 
     public SiteConfig? GetSiteConfig(string parserName) => Sites.GetValueOrDefault(parserName);
 
+    /// <summary>
+    ///     How many times to try something before giving up: <see cref="MaxRetries"/>, which counts every attempt
+    ///     including the first, but never less than one so a hand-edited 0 still tries once.
+    /// </summary>
+    public int GetMaxAttempts() => Math.Max(1, MaxRetries);
+
+    /// <summary><see cref="RetryDelay"/> as a wait; a negative value (which Task.Delay would treat as forever) is zero.</summary>
+    public TimeSpan GetRetryDelay() => TimeSpan.FromMilliseconds(Math.Max(0, RetryDelay));
+
     /// <summary>The site's <see cref="SettingsOverride.GalleryUpdateMode"/> if set, otherwise <see cref="GalleryUpdateMode"/>.</summary>
     public GalleryUpdateMode GetGalleryUpdateMode(string parserName) =>
         GetSiteConfig(parserName)?.Overrides?.GalleryUpdateMode ?? GalleryUpdateMode;

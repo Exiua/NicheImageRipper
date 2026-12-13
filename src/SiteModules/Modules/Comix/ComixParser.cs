@@ -48,7 +48,7 @@ public partial class ComixParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlP
     private const int ChapterPageLimit = 100;
     private static readonly TimeSpan SiteCheckTimeout = TimeSpan.FromMinutes(3);
     private const string SitePassFile = "comix_site_pass.json";
-    private const int FlareSolverrAttempts = 4;
+    private static int FlareSolverrAttempts => Config.GetMaxAttempts();
     private static readonly TimeSpan FlareSolverrRetryDelay = TimeSpan.FromSeconds(5);
     private static readonly SemaphoreSlim SitePassFileLock = new(1, 1);
     private static readonly TimeSpan BadGatewayRetryDelay = TimeSpan.FromSeconds(5);

@@ -33,7 +33,7 @@ public class SimpCityParser : HtmlParser, IHtmlParser, ICacheOwner
     /// <returns>A RipInfo object containing the image links and the directory name</returns>
     public override async Task<RipInfo> Parse(CancellationToken cancellationToken = default)
     {
-        var (images, resolveLists, dirName) = await LoadOrParsePosts();
+        var (images, resolveLists, dirName) = await LoadOrParsePosts(cancellationToken);
         await ResolveEmbeddedLinks(images, resolveLists, cancellationToken);
 
         File.Delete(CacheFile);
@@ -42,14 +42,14 @@ public class SimpCityParser : HtmlParser, IHtmlParser, ICacheOwner
 
     /// <summary>Loads cached post data for the current URL if present, otherwise parses the page and caches the result.</summary>
     private async Task<(List<StringFileLinkWrapper> Images, List<IndexedContainer<List<string>>> ResolveLists, string DirName)>
-        LoadOrParsePosts()
+        LoadOrParsePosts(CancellationToken cancellationToken)
     {
         var currentUrl = CurrentUrl;
 
         if (!File.Exists(CacheFile))
         {
             Logger.Debug("Cache file not found, parsing page");
-            return await ParsePostsAndCache(currentUrl);
+            return await ParsePostsAndCache(currentUrl, cancellationToken);
         }
 
         Logger.Debug("Cache file found, loading cached data");
@@ -57,7 +57,7 @@ public class SimpCityParser : HtmlParser, IHtmlParser, ICacheOwner
         if (cache.Url != CurrentUrl)
         {
             Logger.Debug("Cached data not present for current url, parsing page");
-            return await ParsePostsAndCache(currentUrl);
+            return await ParsePostsAndCache(currentUrl, cancellationToken);
         }
 
         Logger.Debug("Cached data loaded");
@@ -65,9 +65,9 @@ public class SimpCityParser : HtmlParser, IHtmlParser, ICacheOwner
     }
 
     private async Task<(List<StringFileLinkWrapper>, List<IndexedContainer<List<string>>>, string)> ParsePostsAndCache(
-        string currentUrl)
+        string currentUrl, CancellationToken cancellationToken)
     {
-        var (images, resolveLists, dirName) = await ParsePosts();
+        var (images, resolveLists, dirName) = await ParsePosts(cancellationToken);
         var cache = new Cache
         {
             Url = currentUrl,
@@ -132,7 +132,7 @@ public class SimpCityParser : HtmlParser, IHtmlParser, ICacheOwner
         }
     }
 
-    private async Task<(List<StringFileLinkWrapper>, List<IndexedContainer<List<string>>>, string)> ParsePosts()
+    private async Task<(List<StringFileLinkWrapper>, List<IndexedContainer<List<string>>>, string)> ParsePosts(CancellationToken cancellationToken)
     {
         var soup = await LoadFirstPage();
         var dirName = soup.SelectSingleNodeOrThrow("//h1[@class='p-title-value']").InnerText;
@@ -151,7 +151,7 @@ public class SimpCityParser : HtmlParser, IHtmlParser, ICacheOwner
 
         while (true)
         {
-            if (await HandleRateLimitIfPresent())
+            if (await HandleRateLimitIfPresent(cancellationToken))
             {
                 continue;
             }
@@ -207,7 +207,7 @@ public class SimpCityParser : HtmlParser, IHtmlParser, ICacheOwner
     }
 
     /// <summary>If the page is currently rate-limited, waits and refreshes. Returns true if a wait/refresh occurred.</summary>
-    private async Task<bool> HandleRateLimitIfPresent()
+    private async Task<bool> HandleRateLimitIfPresent(CancellationToken cancellationToken)
     {
         if (Driver.Title != RateLimitTitle)
         {
@@ -215,7 +215,7 @@ public class SimpCityParser : HtmlParser, IHtmlParser, ICacheOwner
         }
 
         Logger.Warning("Rate limited, waiting 30 seconds");
-        await Sleep(30000);
+        await Sleep(30000, cancellationToken);
         Driver.Refresh();
         return true;
     }

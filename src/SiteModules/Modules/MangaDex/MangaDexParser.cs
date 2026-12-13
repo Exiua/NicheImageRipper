@@ -29,7 +29,7 @@ public partial class MangaDexParser : HtmlParser, IHtmlParser, ICustomSettingsHt
     public override async Task<RipInfo> Parse(CancellationToken cancellationToken = default)
     {
         const int delay = 250;
-        const int maxRetries = 4;
+        var maxRetries = Config.GetMaxAttempts();
         var language = MangaDexConfig.From(Config.GetSiteConfig(ParserName)?.Custom).Language;
         Logger.Debug("Chapter language: {Language}", language);
         var match = MangaDexRegex().Match(CurrentUrl);

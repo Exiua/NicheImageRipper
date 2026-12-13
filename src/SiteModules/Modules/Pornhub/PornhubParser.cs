@@ -24,7 +24,7 @@ public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INorm
     public static IReadOnlyList<(string Pattern, UrlMatchKind Kind)> NormalizationPatterns { get; } =
         [("pornhub.com", UrlMatchKind.Contains)];
 
-    private const int MaxParsePostAttempts = 4;
+    private static int MaxParsePostAttempts => Config.GetMaxAttempts();
 
     public PornhubParser(WebDriver driver,  Dictionary<string, string> requestHeaders,
                          FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, 

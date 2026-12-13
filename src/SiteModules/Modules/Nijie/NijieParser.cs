@@ -15,7 +15,7 @@ public partial class NijieParser : HtmlParser, IHtmlParser
     public static string[] SupportedUrls => ["https://nijie.info/"];
 
     private const int Delay = 500;
-    private const int Retries = 4;
+    private static int Retries => Config.GetMaxAttempts();
     protected override bool RequiresLogin => true;
 
     public NijieParser(WebDriver driver,  Dictionary<string, string> requestHeaders, FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver,  requestHeaders, IHtmlParser.GetFilenameScheme<NijieParser>(filenameScheme))

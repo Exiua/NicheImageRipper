@@ -43,7 +43,8 @@ public abstract class HtmlParser : IDisposable
     public bool Interrupted { get; set; }
     public float SleepTime { get; set; }
     public float Jitter { get; set; }
-    public int RetryCount { get; set; } = 4;
+    /// <summary>Attempts before a retry loop gives up; <see cref="GeneralConfig.MaxRetries"/> unless a parser sets its own.</summary>
+    public int RetryCount { get; set; } = Config.GetMaxAttempts();
     /// <summary>
     /// Set from the constructor, then replaced by the host when another parser delegated here and
     /// <see cref="GeneralConfig.SubParserOverrides"/> says the callee's own override doesn't apply.
@@ -412,7 +413,8 @@ public abstract class HtmlParser : IDisposable
 
         // Safety: Solution will not be null unless all attempts fail in which case an exception is thrown.
         Solution solution = null!;
-        for (var i = 0; i < 4; i++)
+        var maxAttempts = Config.GetMaxAttempts();
+        for (var i = 0; i < maxAttempts; i++)
         {
             try
             {
@@ -422,12 +424,12 @@ public abstract class HtmlParser : IDisposable
             }
             catch (FailedToGetSolutionException)
             {
-                if (i == 3)
+                if (i == maxAttempts - 1)
                 {
                     throw;
                 }
 
-                await Sleep(250, cancellationToken);
+                await Task.Delay(Config.GetRetryDelay(), cancellationToken);
                 Logger.Warning("Failed to get site solution for {CurrentUrl}, retrying...", CurrentUrl);
             }
         }
@@ -455,7 +457,7 @@ public abstract class HtmlParser : IDisposable
                                                  string errorMessage, int delay = 250,
                                                  CancellationToken cancellationToken = default)
     {
-        const int maxAttempts = 4;
+        var maxAttempts = Config.GetMaxAttempts();
         T value = default!;
         for (var i = 0; i < maxAttempts; i++)
         {

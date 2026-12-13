@@ -5,7 +5,7 @@ namespace NicheImageRipper.SiteModules.Modules.IframeMediaDelivery;
 
 public sealed class IframeMediaDownloadStrategy : IFileDownloadStrategy
 {
-    private const int RetryCount = 4;
+    private static int RetryCount => NicheImageRipper.Sdk.Configuration.Config.Instance.GetMaxAttempts();
 
     public IEnumerable<LinkInfo> HandlesLinkInfo => [IframeMediaDeliveryLinkInfo.IframeMedia];
 

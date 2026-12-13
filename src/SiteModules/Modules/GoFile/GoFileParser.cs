@@ -164,7 +164,8 @@ public class GoFileParser : ParameterizedHtmlParser, IHtmlParser
         var loginLink = config.LoginLink;
         CurrentUrl = loginLink;
         await Sleep(10000, cancellationToken);
-        for (var i = 0; i < 4; i++)
+        var maxAttempts = Config.GetMaxAttempts();
+        for (var i = 0; i < maxAttempts; i++)
         {
             await Sleep(2500, cancellationToken);
             if (CurrentUrl == "https://gofile.io/myProfile")
@@ -173,7 +174,7 @@ public class GoFileParser : ParameterizedHtmlParser, IHtmlParser
                 break;
             }
 
-            if (i == 3)
+            if (i == maxAttempts - 1)
             {
                 Logger.Warning("Failed to login to GoFile: {CurrentUrl}", CurrentUrl);
                 //Driver.GetScreenshot().SaveAsFile("test2.png");

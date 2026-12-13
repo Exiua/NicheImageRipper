@@ -11,7 +11,6 @@ namespace NicheImageRipper.Sdk.FileDownloading;
 
 public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
 {
-    private const int RetryCount = 4;
     private const int MillisecondsInSecond = 1000;
 
     /// <summary>Pause after a forced disconnect from a domain without an <see cref="IRateLimitRule"/> to back off.</summary>
@@ -33,7 +32,8 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
         }
 
         var result = DownloadResult.Failed();
-        for (var attempt = 0; attempt < RetryCount; attempt++)
+        var maxAttempts = Configuration.Config.Instance.GetMaxAttempts();
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
             result = await AttemptDownload(link, imagePath, false, context, cancellationToken);
             if (result.Outcome is DownloadOutcome.Success or DownloadOutcome.SkipNotAFailure)
@@ -320,7 +320,7 @@ public sealed class GenericHttpDownloadStrategy : IFileDownloadStrategy
         catch (HttpRequestException)
         {
             context.Logger.Warning("Connection Reset, Retrying...");
-            await Task.Delay(1000, cancellationToken);
+            await Task.Delay(Configuration.Config.Instance.GetRetryDelay(), cancellationToken);
             return DownloadStatus.ConnectionReset;
         }
     }

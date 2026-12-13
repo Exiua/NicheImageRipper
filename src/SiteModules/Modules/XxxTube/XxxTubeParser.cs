@@ -52,7 +52,8 @@ public class XxxTubeParser : HtmlParser, IHtmlParser
                     }
                 }
 
-                for (var i = 0; i < 4; i++)
+                var maxAttempts = Config.GetMaxAttempts();
+                for (var i = 0; i < maxAttempts; i++)
                 {
                     var element = await WaitForElement("//video", timeout: 30, cancellationToken: cancellationToken);
                     if (element is not null)
@@ -60,7 +61,7 @@ public class XxxTubeParser : HtmlParser, IHtmlParser
                         break;
                     }
 
-                    if (i == 3)
+                    if (i == maxAttempts - 1)
                     {
                         Logger.Error("Video element not found after waiting.");
                         throw new RipperException("Video element not found.");
@@ -77,7 +78,7 @@ public class XxxTubeParser : HtmlParser, IHtmlParser
 
             case "albums":
             {
-                await WaitForElement("//div[@id='albumGallery']//a", timeout: 100000, cancellationToken: cancellationToken);
+                await WaitForElement("//div[@id='albumGallery']//a", timeout: 100, cancellationToken: cancellationToken);
                 var lazyLoadArgs = new LazyLoadArgs()
                 {
                     ScrollBy = true,

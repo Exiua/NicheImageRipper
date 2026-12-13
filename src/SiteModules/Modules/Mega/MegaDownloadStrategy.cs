@@ -11,7 +11,7 @@ namespace NicheImageRipper.SiteModules.Modules.Mega;
 /// </summary>
 public sealed class MegaDownloadStrategy : IFileDownloadStrategy
 {
-    private const int MaxAttempts = 4;
+    private static int MaxAttempts => NicheImageRipper.Sdk.Configuration.Config.Instance.GetMaxAttempts();
 
     public IEnumerable<LinkInfo> HandlesLinkInfo => [MegaLinkInfo.Mega];
 

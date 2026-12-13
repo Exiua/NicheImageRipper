@@ -66,7 +66,7 @@ public class WebDriver : IDisposable
     /// <returns>A new FirefoxDriver instance.</returns>
     private static FirefoxDriver CreateFirefoxDriver(bool headless, string? userAgent = null)
     {
-        const int maxRetry = 4;
+        var maxRetry = Configuration.Config.Instance.GetMaxAttempts();
         var options = InitializeOptions(headless);
         // Safety: Driver will either be created or an exception will be thrown.
         FirefoxDriver driver = null!;
@@ -81,8 +81,8 @@ public class WebDriver : IDisposable
             {
                 if (retry == maxRetry - 1)
                 {
-                    Logger.Error(e, "Failed to create FirefoxDriver after 4 attempts.");
-                    throw new Exception("Failed to create FirefoxDriver after 4 attempts.", e);
+                    Logger.Error(e, "Failed to create FirefoxDriver after {Attempts} attempts.", maxRetry);
+                    throw new Exception($"Failed to create FirefoxDriver after {maxRetry} attempts.", e);
                 }
 
                 Logger.Warning(e, "Failed to create FirefoxDriver. Retrying...");

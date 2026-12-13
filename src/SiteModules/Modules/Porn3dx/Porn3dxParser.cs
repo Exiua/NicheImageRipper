@@ -27,7 +27,7 @@ public class Porn3dxParser : HtmlParser, IHtmlParser
     /// <returns>A RipInfo object containing the image links and the directory name</returns>
     public override async Task<RipInfo> Parse(CancellationToken cancellationToken = default)
     {
-        const int maxRetries = 4;
+        var maxRetries = Config.GetMaxAttempts();
         const string cookieName = "porn3dx_session";
 
         var cookies = Config.GetSiteConfig(ParserName)?.Cookies ?? [];

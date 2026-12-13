@@ -44,7 +44,7 @@ public class HtmlParserOrchestrator : IDisposable
     private string SiteName { get; set; }
     public float SleepTime { get; set; }
     public float Jitter { get; set; }
-    private int RetryCount { get; set; } = 4;
+    private static int RetryCount => Config.GetMaxAttempts();
     private string GivenUrl { get; set; }
     private FilenameScheme FilenameScheme { get; }
 
@@ -90,7 +90,7 @@ public class HtmlParserOrchestrator : IDisposable
     /// <param name="url">The page/gallery URL to parse.</param>
     /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
     /// <returns>The parsed <see cref="RipInfo"/>.</returns>
-    /// <exception cref="RipperException"><see cref="RetryCount"/> is less than 1, or parsing failed after all retries.</exception>
+    /// <exception cref="RipperException">Parsing failed after all retries.</exception>
     public async Task<RipInfo> ParseSite(string url, CancellationToken cancellationToken = default)
     {
         Logger.Debug("Parsing {Url}", url);
@@ -185,7 +185,7 @@ public class HtmlParserOrchestrator : IDisposable
                 if (attempt < RetryCount - 1)
                 {
                     Logger.Warning(e, "Attempt {Attempt} failed due to WebDriver, retrying...", attempt + 1);
-                    await Sleep(250, cancellationToken);
+                    await Task.Delay(Config.GetRetryDelay(), cancellationToken);
                     continue;
                 }
 
@@ -199,7 +199,7 @@ public class HtmlParserOrchestrator : IDisposable
             }
         }
 
-        // Can only reach here if RetryCount is less than 1 as the loop would have returned or thrown
+        // Unreachable: RetryCount is at least 1 and the last attempt returns or throws
         throw new RipperException("Retry count cannot be less than 1");
     }
 

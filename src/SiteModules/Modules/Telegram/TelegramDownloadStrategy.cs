@@ -11,7 +11,7 @@ namespace NicheImageRipper.SiteModules.Modules.Telegram;
 /// </summary>
 public sealed class TelegramDownloadStrategy : IFileDownloadStrategy
 {
-    private const int MaxAttempts = 4;
+    private static int MaxAttempts => NicheImageRipper.Sdk.Configuration.Config.Instance.GetMaxAttempts();
 
     // FLOOD_WAITs longer than this fail the file instead of holding up the rip
     private static readonly TimeSpan MaxFloodWait = TimeSpan.FromMinutes(15);

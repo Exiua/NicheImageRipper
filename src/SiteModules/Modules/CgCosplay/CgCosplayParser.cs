@@ -73,7 +73,7 @@ public class CgCosplayParser : HtmlParser, IHtmlParser
         async Task<string> ResolveVkLink(string url, PlaylistCapturer capturer)
         {
             CurrentUrl = url;
-            await Sleep(250);
+            await Sleep(250, cancellationToken);
             while (true)
             {
                 if (CurrentUrl.Contains("autoplay=1"))

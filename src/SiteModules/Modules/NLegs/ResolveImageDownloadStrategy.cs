@@ -10,7 +10,7 @@ namespace NicheImageRipper.SiteModules.Modules.NLegs;
 
 public sealed partial class ResolveImageDownloadStrategy : IFileDownloadStrategy
 {
-    private const int RetryCount = 4;
+    private static int RetryCount => NicheImageRipper.Sdk.Configuration.Config.Instance.GetMaxAttempts();
     private readonly GenericHttpDownloadStrategy _genericDownload = new();
 
     public IEnumerable<LinkInfo> HandlesLinkInfo => [NLegsLinkInfo.ResolveImage];

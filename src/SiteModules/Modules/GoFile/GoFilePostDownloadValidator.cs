@@ -12,7 +12,7 @@ namespace NicheImageRipper.SiteModules.Modules.GoFile;
 
 public sealed class GoFilePostDownloadValidator : IPostDownloadValidator
 {
-    private const int RetryCount = 4;
+    private static int RetryCount => Config.GetMaxAttempts();
 
     private static GeneralConfig Config => Sdk.Configuration.Config.Instance;
     private static ILogger Logger => Log.ForContext<GoFilePostDownloadValidator>();

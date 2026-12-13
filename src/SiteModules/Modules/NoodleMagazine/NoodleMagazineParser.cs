@@ -135,7 +135,8 @@ public class NoodleMagazineParser : HtmlParser, IHtmlParser
 
     private async Task<bool> TryClickElementByXPath(string xpath, int msDelay = 250, CancellationToken cancellationToken = default)
     {
-        for (var i = 0; i < 4; i++)
+        var maxAttempts = Config.GetMaxAttempts();
+        for (var i = 0; i < maxAttempts; i++)
         {
             var element = Driver.TryFindElement(By.XPath(xpath));
             if (element is not null)
@@ -153,7 +154,7 @@ public class NoodleMagazineParser : HtmlParser, IHtmlParser
             }
 
             Logger.Debug("Element '{XPath}' not found, retrying in {msDelay}ms", xpath, msDelay);
-            await Task.Delay(msDelay);
+            await Task.Delay(msDelay, cancellationToken);
         }
 
         return false;

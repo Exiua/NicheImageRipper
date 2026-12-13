@@ -32,7 +32,7 @@ public class TwitterParser : HtmlParser, IHtmlParser, IMultiSiteHtmlParser
         const int baseWaitTime = trueBaseWaitTime;
         const int maxWaitTime = 60000;
         var waitTime = baseWaitTime;
-        const int maxRetries = 4;
+        var maxRetries = Config.GetMaxAttempts();
         var streak = 0;
 
         #endregion
@@ -115,7 +115,7 @@ public class TwitterParser : HtmlParser, IHtmlParser, IMultiSiteHtmlParser
             cookieJar.DeleteAllCookies();
             cookieJar.AddCookie("auth_token", cookieValue);
             capturer.Flush();
-            await Task.Delay(600_000); // Wait 10 minutes before retrying failed links
+            await Task.Delay(600_000, cancellationToken); // Wait 10 minutes before retrying failed links
             var failed = failedUrls.Select(url => url).ToList();
             failedUrls = [];
             var offset = 0;

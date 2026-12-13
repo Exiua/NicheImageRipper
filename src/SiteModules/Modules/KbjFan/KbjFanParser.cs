@@ -26,7 +26,8 @@ public class KbjFanParser : HtmlParser, IHtmlParser
         var soup = await Soupify(cancellationToken: cancellationToken);
         var dirName = soup.SelectSingleNodeOrThrow("//h1[@class='article-title']/a").InnerText;
         var images = new List<StringFileLinkWrapper>();
-        for (var i = 0; i < 4; i++)
+        var maxAttempts = Config.GetMaxAttempts();
+        for (var i = 0; i < maxAttempts; i++)
         {
             var success = await GetVideos(soup, images, cancellationToken: cancellationToken);
             if (success)
@@ -34,7 +35,7 @@ public class KbjFanParser : HtmlParser, IHtmlParser
                 break;
             }
 
-            if (i == 3)
+            if (i == maxAttempts - 1)
             {
                 throw new RipperException("Unable to find any videos on the page. " + "This may be due to a change in the site's structure or a temporary issue.");
             }

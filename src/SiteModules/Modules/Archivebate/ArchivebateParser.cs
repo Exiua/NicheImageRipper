@@ -166,7 +166,7 @@ public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
             }
         }
 
-        const int maxAttempts = 4;
+        var maxAttempts = Config.GetMaxAttempts();
         await Task.Delay(250, cancellationToken);
         IWebElement? video = null;
         for (var attempt = 0; attempt < maxAttempts; attempt++)
@@ -190,7 +190,7 @@ public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
                         return "";
                     }
 
-                    await Sleep(1000, cancellationToken);
+                    await Task.Delay(Config.GetRetryDelay(), cancellationToken);
                     continue;
                 }
 
@@ -203,7 +203,7 @@ public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
                         return "";
                     }
 
-                    await Sleep(1000, cancellationToken);
+                    await Task.Delay(Config.GetRetryDelay(), cancellationToken);
                     continue;
                 }
             // Video is already playing
@@ -240,7 +240,7 @@ public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
                 return "";
             }
 
-            await Sleep(1000, cancellationToken);
+            await Task.Delay(Config.GetRetryDelay(), cancellationToken);
         }
 
         var url = video!.GetAttribute("src")!;

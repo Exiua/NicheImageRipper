@@ -584,9 +584,11 @@ public partial class NicheImageRipper
         using var logContext = slot.PushLogContext();
         var url = slot.Url;
         var ripper = slot.Ripper;
+        // Read once so a settings change mid-rip can't move the last attempt out from under the loop
+        var maxAttempts = Config.GetMaxAttempts();
         try
         {
-            for (var retry = 0; retry < MaxRetries; retry++)
+            for (var retry = 0; retry < maxAttempts; retry++)
             {
                 try
                 {
@@ -601,10 +603,10 @@ public partial class NicheImageRipper
                     break;
                 }
                 catch (WebDriverException e) when (e.Message.Contains("The HTTP request to the remote WebDriver",
-                                                       "timed out") && retry < MaxRetries - 1)
+                                                       "timed out") && retry < maxAttempts - 1)
                 {
                     Logger.Error("Failed to rip {Url} due to WebDriver timeout. Retrying... ({Retry}/{MaxRetries})", url,
-                        retry + 1, MaxRetries);
+                        retry + 1, maxAttempts);
                     await Task.Delay(10000, cancellationToken);
                 }
                 // A full disk surfaces as an IOException (possibly wrapped) from whichever code path was writing
@@ -614,10 +616,10 @@ public partial class NicheImageRipper
                 }
                 catch (Exception e)
                 {
-                    if (retry == MaxRetries - 1)
+                    if (retry == maxAttempts - 1)
                     {
                         _lastException = e;
-                        Logger.Error("Failed to rip {Url} after {MaxRetries} attempts.", url, MaxRetries);
+                        Logger.Error("Failed to rip {Url} after {MaxRetries} attempts.", url, maxAttempts);
                         if (e is not OperationCanceledException)
                         {
                             RecordRipFailures(url, ripper, e);
@@ -627,7 +629,7 @@ public partial class NicheImageRipper
                         throw;
                     }
 
-                    await Task.Delay(RetryDelay, cancellationToken);
+                    await Task.Delay(Config.GetRetryDelay(), cancellationToken);
                     if (Debugging)
                     {
                         Logger.Error(e, "Failed to rip {Url} on attempt {Retry}.", url, retry);
