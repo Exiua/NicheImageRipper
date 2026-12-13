@@ -50,7 +50,7 @@ public static class ExternalLinkExtractor
                 continue;
             }
 
-            File.AppendAllLines($"{site}_links.txt", siteLinks);
+            File.AppendAllLines(AppData.GetPathForWrite($"{site}_links.txt"), siteLinks);
         }
     }
 

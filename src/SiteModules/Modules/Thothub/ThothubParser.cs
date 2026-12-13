@@ -45,7 +45,7 @@ public class ThothubParser : HtmlParser, IHtmlParser
         {
             ScrollBy = true,
             Increment = 625,
-            ScrollPauseTime = 1
+            ScrollPauseTime = 1000 // The Python original paused 1 s; the port kept the 1 but the unit became ms
         };
         var soup = await Soupify(lazyLoadArgs: lazyLoadArgs, delay: 1000, cancellationToken: cancellationToken);
         var dirName = soup.SelectSingleNodeOrThrow("//div[@class='headline']").SelectSingleNodeOrThrow(".//h1").InnerText;

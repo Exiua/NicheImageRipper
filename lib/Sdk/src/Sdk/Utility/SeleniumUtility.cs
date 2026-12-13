@@ -8,7 +8,7 @@ public static class SeleniumUtility
     [Conditional("DEBUG")]
     public static void TakeDebugScreenshot(this IWebDriver driver, string filename = "test.png")
     {
-        ((ITakesScreenshot)driver).GetScreenshot().SaveAsFile(filename);
+        ((ITakesScreenshot)driver).GetScreenshot().SaveAsFile(AppData.GetPathForWrite(filename));
     }
     
     [Conditional("DEBUG")]
@@ -41,6 +41,6 @@ public static class SeleniumUtility
                                     ["session"] = cookie.Expiry == null
                                 }));
         
-        JsonUtility.Serialize("debug_cookies.json", cookies);
+        JsonUtility.Serialize(AppData.GetPathForWrite("debug_cookies.json"), cookies);
     }
 }

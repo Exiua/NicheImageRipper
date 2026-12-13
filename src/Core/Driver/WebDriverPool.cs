@@ -213,7 +213,9 @@ public class WebDriverPool : IDisposable
     {
         try
         {
-            driver.Driver.Url = "https://www.google.com";
+            // Any command proves the driver answers; a blank page needs no network, so being offline doesn't
+            // look like a dead driver
+            driver.Driver.Url = "about:blank";
             return driver;
         }
         catch (Exception e)

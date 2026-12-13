@@ -326,7 +326,7 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
             - debug: Enable debug mode for the HTML parser.
             - save: Save the current state and data.
             - history: Display the history of processed URLs or actions.
-            - load|l [filename]: Load URLs from a specified file (default: 'UnfinishedRips.json').
+            - load|l [filename]: Load URLs from a specified file (default: the most recent unfinished rip list).
             - peek|head: Display the first URL in the queue without removing it.
             - tail: Display the last URL in the queue without removing it.
             - regen: Regenerate the HTML parser driver.
@@ -351,11 +351,26 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
         cmd.Aliases.Add("l");
         cmd.SetAction(parseResult =>
         {
-            var filename = parseResult.GetValue(fileArg);
-            LoadUrlsFromFile(filename ?? "UnfinishedRips.json");
+            var filename = parseResult.GetValue(fileArg) ?? GetLatestUnfinishedUrlsFile();
+            if (filename is null)
+            {
+                TuiOutput.Write("No unfinished rips saved");
+                return;
+            }
+
+            LoadUrlsFromFile(filename);
             TuiOutput.Write("URLs loaded");
         });
         return cmd;
+    }
+
+    /// <summary>The most recently written list in <see cref="Core.NicheImageRipper.UnfinishedUrlsDirectory"/>, if any.</summary>
+    private static string? GetLatestUnfinishedUrlsFile()
+    {
+        var directory = new DirectoryInfo(UnfinishedUrlsDirectory);
+        return directory.Exists
+            ? directory.EnumerateFiles("*.json").MaxBy(file => file.LastWriteTimeUtc)?.FullName
+            : null;
     }
 
     private Command BuildListCommand()

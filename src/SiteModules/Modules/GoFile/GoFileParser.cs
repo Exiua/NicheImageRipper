@@ -78,7 +78,7 @@ public class GoFileParser : ParameterizedHtmlParser, IHtmlParser
                     }
                     catch (ElementNotInteractableException)
                     {
-                        Driver.GetScreenshot().SaveAsFile("test.png");
+                        Driver.TakeDebugScreenshot();
                         Driver.ExecuteScript("arguments[0].click();", button);
                     }
 

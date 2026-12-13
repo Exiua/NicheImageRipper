@@ -8,7 +8,7 @@ namespace NicheImageRipper.Sdk.TokenManagement;
 /// </summary>
 public class TokenManager
 {
-    private const string TokenPath = "temp_tokens.json";
+    private static string TokenPath => AppData.GetPath("temp_tokens.json");
 
     public static TokenManager Instance { get; } = new();
 

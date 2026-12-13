@@ -27,15 +27,15 @@ using Config = NicheImageRipper.Service.Models.Configs.Config;
 namespace NicheImageRipper.Gui.Services.Thin;
 public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDisposable
 {
-    private static string ConfigFilename => AppData.GetPath("config.json");
-
     /// <summary>Chunk size for WebSocket reads; larger messages are assembled from several chunks.</summary>
     private const int WebSocketReceiveBufferSize = 8192;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
     };
-    private static GuiThinConfig Config { get; }
+    // The same instance the rest of the thin GUI saves, so an API key or endpoint set here isn't lost on save
+    private static GuiThinConfig Config => GuiThinConfig.Instance;
 
     private ClientWebSocket _webSocket = new();
     private readonly SemaphoreSlim _webSocketSendLock = new(1, 1);
@@ -49,18 +49,6 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
     public event Action<int, int>? ProgressChanged;
     public event Action<string, int, int>? RipProgressChanged;
     public event Action<string>? UnknownEventReceived;
-    static BackendConnector()
-    {
-        if (File.Exists(ConfigFilename))
-        {
-            var config = JsonUtility.Deserialize<GuiThinConfig>(ConfigFilename);
-            Config = config ?? new GuiThinConfig();
-        }
-        else
-        {
-            Config = new GuiThinConfig();
-        }
-    }
 
     private void EnsureConfigured()
     {

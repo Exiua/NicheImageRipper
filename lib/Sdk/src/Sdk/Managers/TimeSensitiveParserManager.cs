@@ -10,7 +10,7 @@ namespace NicheImageRipper.Sdk.Managers;
 /// </summary>
 public sealed class TimeSensitiveParserStateManager : ITimeSensitiveParserStateManager
 {
-    private const string StatePath = "time_sensitive_parser_state.json";
+    private static string StatePath => AppData.GetPath("time_sensitive_parser_state.json");
 
     public static ITimeSensitiveParserStateManager Instance { get; } = new TimeSensitiveParserStateManager();
 
