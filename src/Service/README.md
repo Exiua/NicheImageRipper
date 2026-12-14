@@ -35,6 +35,11 @@ an optional `?url=` to pick one, and default to the rip that started first.
 Stopping the service (Ctrl+C or a service manager's stop) cancels a rip in progress and saves the queue, rip position
 and settings. `PATCH /api/settings` saves settings right away.
 
+`QueueCompletionAction` (`Nothing`, `Close`, `Sleep`, `Hibernate`, `Shutdown`) is what the service does once ripping
+empties the queue: `Close` stops the service, and the others act on the machine the service runs on. It logs a warning
+and waits 30 s first; setting it back to `Nothing` during that time cancels it. Nothing happens if ripping stops early
+or the queue was already empty.
+
 ### Live events and logs
 
 `/ws/events` sends JSON envelopes (`WsEnvelope`): log events, queue changes and rip progress (`ProgressChange` summed

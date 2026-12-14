@@ -13,3 +13,4 @@
 - Downloads the `hd` URL of each gif.
 - `RedgifsAuthHeaderModifier` adds the `Authorization: Bearer` header to any download URL containing `redgifs`.
 - API calls use a shared rate-limited `HttpClient` with the configured User-Agent.
+- Updatable (`IUpdatableHtmlParser`): default `NewItemsOnly` only looks up gifs not ripped before (the page is still lazy-loaded in full); `FullDiff` looks up every gif. Item keys are `gif:<id>` (lowercase). New items are placed at the start (the user page is newest first).

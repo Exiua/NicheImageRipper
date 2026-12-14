@@ -112,6 +112,13 @@ public class ThinRipperSettings : IRipperSettings
         set => Set(_config.ReRipBehavior, value, v => _config.ReRipBehavior = v, v => new Config { ReRipBehavior = v });
     }
 
+    public QueueCompletionAction QueueCompletionAction
+    {
+        get => _config.QueueCompletionAction;
+        set => Set(_config.QueueCompletionAction, value, v => _config.QueueCompletionAction = v,
+            v => new Config { QueueCompletionAction = v });
+    }
+
     public GalleryUpdateMode GalleryUpdateMode
     {
         get => _config.GalleryUpdateMode;

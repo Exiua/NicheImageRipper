@@ -42,29 +42,42 @@ public sealed class PmvHavenClient : IDisposable
     }
 
     /// <summary>
+    ///     Gets a user's profile
+    /// </summary>
+    /// <param name="userId">The user id (same as a video's <c>uploaderId</c> or a playlist's <c>ownerId</c>)</param>
+    /// <param name="cancellationToken">A token to cancel the operation</param>
+    public async Task<PmvHavenUser> GetUser(string userId, CancellationToken cancellationToken = default)
+    {
+        var url = $"{ApiBase}/users/{Uri.EscapeDataString(userId)}";
+        var response = await GetAsync<PmvHavenUserResponse>(url, $"user {userId}", cancellationToken);
+        return response.Data ?? throw new RipperException($"PmvHaven returned no data for user {userId}.");
+    }
+
+    /// <summary>
     ///     Gets a single page of videos uploaded by a user
     /// </summary>
-    /// <param name="uploader">The uploader's username</param>
+    /// <param name="userId">The user id or username</param>
     /// <param name="page">1-based page number</param>
     /// <param name="cancellationToken">A token to cancel the operation</param>
-    public Task<PmvHavenVideoListResponse> GetUserVideos(string uploader, int page = 1,
+    public Task<PmvHavenVideoListResponse> GetUserVideos(string userId, int page = 1,
                                                          CancellationToken cancellationToken = default)
     {
-        var url = $"{ApiBase}/videos?uploader={Uri.EscapeDataString(uploader)}&page={page}";
-        return GetAsync<PmvHavenVideoListResponse>(url, $"videos of user {uploader}", cancellationToken);
+        var url = $"{ApiBase}/videos?uploader={Uri.EscapeDataString(userId)}&page={page}";
+        return GetAsync<PmvHavenVideoListResponse>(url, $"videos of user {userId}", cancellationToken);
     }
 
     /// <summary>
     ///     Enumerates every video uploaded by a user, across all pages
     /// </summary>
-    /// <param name="uploader">The uploader's username</param>
+    /// <param name="userId">The user id or username</param>
     /// <param name="cancellationToken">A token to cancel the operation</param>
-    public async IAsyncEnumerable<PmvHavenVideo> GetAllUserVideos(string uploader,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<PmvHavenVideo> GetAllUserVideos(string userId,
+                                                                  [EnumeratorCancellation]
+                                                                  CancellationToken cancellationToken = default)
     {
         for (var page = 1;; page++)
         {
-            var response = await GetUserVideos(uploader, page, cancellationToken);
+            var response = await GetUserVideos(userId, page, cancellationToken);
             var videos = response.Videos.Count > 0 ? response.Videos : response.Data;
             foreach (var video in videos)
             {
@@ -97,7 +110,9 @@ public sealed class PmvHavenClient : IDisposable
     /// <param name="playlistId">The playlist id (the <c>_id</c> field)</param>
     /// <param name="cancellationToken">A token to cancel the operation</param>
     public async IAsyncEnumerable<PmvHavenPlaylistVideo> GetPlaylistVideos(string playlistId,
-                                                                           [EnumeratorCancellation] CancellationToken cancellationToken = default)
+                                                                           [EnumeratorCancellation]
+                                                                           CancellationToken cancellationToken =
+                                                                               default)
     {
         for (var page = 1;; page++)
         {

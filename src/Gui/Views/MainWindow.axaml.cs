@@ -73,6 +73,11 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
             ViewModel!.ShowSkipRulesDialog.RegisterHandler(DoShowSkipRulesDialogAsync).DisposeWith(disposables);
             ViewModel!.ShowUnfinishedUrlsDialog.RegisterHandler(DoShowUnfinishedUrlsDialogAsync).DisposeWith(disposables);
             ViewModel!.ShowCurrentRipFilesDialog.RegisterHandler(DoShowCurrentRipFilesDialogAsync).DisposeWith(disposables);
+            ViewModel!.CloseWindow.RegisterHandler(context =>
+            {
+                context.SetOutput(Unit.Default);
+                Close();
+            }).DisposeWith(disposables);
         });
     // this.WhenActivated(disposables =>
     // {

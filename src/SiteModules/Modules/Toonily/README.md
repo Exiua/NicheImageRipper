@@ -11,3 +11,4 @@
 - Each chapter page is lazy-loaded (5000px increments, 1 s pause), so large series are slow.
 - Images from `div.reading-content > div > img`. All chapters go into one directory named after the series title.
 - Uses non-throwing `SelectSingleNode(...)!`, so layout changes surface as null reference errors.
+- Updatable (`IUpdatableHtmlParser`): default `NewItemsOnly` only loads chapters not ripped before; `FullDiff` loads them all. Item keys are `chapter:<chapter path>/<pageIndex>` (see `Generic/ChapterItemKeys`).

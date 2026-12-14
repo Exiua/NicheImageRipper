@@ -6,10 +6,24 @@ using NicheImageRipper.Sdk.Utility;
 using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.Jpg5;
-public class Jpg5Parser : ParameterizedHtmlParser, IHtmlParser
+public class Jpg5Parser : ParameterizedHtmlParser, IHtmlParser, IUpdatableHtmlParser
 {
     public static string ParserName => "jpg5";
     public static string[] SupportedUrls => ["https://jpg5.su/"];
+
+    // Images are only added to albums and profiles, so only new ones are needed by default. A full diff reads every
+    // page to also catch removed images.
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    // Listings are sorted most recent first
+    public NewItemPlacement NewItemPlacement => NewItemPlacement.Start;
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    /// <summary>Images are keyed by path, as the same image is served from different <c>simpN</c> hosts and domains.</summary>
+    public string GetItemKey(FileLink link) => GetPathKey(link.Url);
 
     public Jpg5Parser(WebDriver driver,  Dictionary<string, string> requestHeaders, FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver,  requestHeaders, IHtmlParser.GetFilenameScheme<Jpg5Parser>(filenameScheme))
     {
@@ -48,6 +62,7 @@ public class Jpg5Parser : ParameterizedHtmlParser, IHtmlParser
         var images = new List<StringFileLinkWrapper>();
         if (!single)
         {
+            var newOnly = UpdateContext?.Strategy == GalleryUpdateStrategy.NewItemsOnly;
             var page = 1;
             while (true)
             {
@@ -61,8 +76,15 @@ public class Jpg5Parser : ParameterizedHtmlParser, IHtmlParser
                     soup = await Soupify(cancellationToken: cancellationToken);
                 }
 
-                var posts = soup.SelectSingleNodeOrThrow("//div[@class='pad-content-listing']").SelectNodesOrThrow("./div").Select(div => div.SelectSingleNodeOrThrow(".//img").GetSrc().Remove(".md")).ToStringFileLinks();
+                var posts = soup.SelectSingleNodeOrThrow("//div[@class='pad-content-listing']").SelectNodesOrThrow("./div").Select(div => div.SelectSingleNodeOrThrow(".//img").GetSrc().Remove(".md")).ToStringFileLinks().ToList();
                 images.AddRange(posts);
+                // Newest first, so once a whole page was ripped before, so were the pages after it
+                if (newOnly && posts.Count > 0 && posts.All(post => UpdateContext!.IsKnown(GetPathKey((string)post))))
+                {
+                    Logger.Information("Reached images ripped before, stopping");
+                    break;
+                }
+
                 var nextPage = soup.SelectSingleNode("//a[@data-pagination='next']");
                 var nextPageUrl = nextPage?.GetNullableHref();
                 if (nextPageUrl is null)
@@ -93,5 +115,16 @@ public class Jpg5Parser : ParameterizedHtmlParser, IHtmlParser
         }
 
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);
+    }
+
+    private static string GetPathKey(string url)
+    {
+        url = url.Trim();
+        if (url.StartsWith("//"))
+        {
+            url = $"https:{url}";
+        }
+
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.AbsolutePath : url;
     }
 }

@@ -93,6 +93,12 @@ public class FullRipperSettings : IRipperSettings
         set => Config.ReRipBehavior = value;
     }
 
+    public QueueCompletionAction QueueCompletionAction
+    {
+        get => Config.QueueCompletionAction;
+        set => Config.QueueCompletionAction = value;
+    }
+
     public GalleryUpdateMode GalleryUpdateMode
     {
         get => Config.GalleryUpdateMode;

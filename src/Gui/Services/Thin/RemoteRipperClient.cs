@@ -24,6 +24,8 @@ public class RemoteRipperClient : IRipperClient
     public event Action<string, int, int>? OnRipProgressChanged;
 #pragma warning disable CS0067 // Never raised: the backend reports early stops in the log stream
     public event Action<RipStopReason>? OnRipStopped;
+    // The backend carries out the queue completion action itself
+    public event Action? OnQueueCompleted;
 #pragma warning restore CS0067
 
     public bool Connected { get; set; }

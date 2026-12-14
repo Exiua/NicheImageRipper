@@ -1,6 +1,7 @@
 using NicheImageRipper.Core.DataStructures;
 using NicheImageRipper.Core.Enums;
 using NicheImageRipper.Core.History;
+using NicheImageRipper.Core.Utility;
 using NicheImageRipper.Sdk.Configuration;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Service.Models.Responses;
@@ -13,15 +14,17 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
     private readonly Lock _ripperLock = new();
     private readonly Lock _configLock = new();
     private readonly ILogger<NicheImageRipperSingleton> _logger;
+    private readonly IHostApplicationLifetime _lifetime;
     private bool _isRipping;
     private CancellationTokenSource? _ripCancellation;
     private Task _ripTask = Task.CompletedTask;
     public event Action? QueueUpdated;
     public event Action<int, int>? ProgressChanged;
     public event Action<string, int, int>? RipProgressChanged;
-    public NicheImageRipperSingleton(ILogger<NicheImageRipperSingleton> logger)
+    public NicheImageRipperSingleton(ILogger<NicheImageRipperSingleton> logger, IHostApplicationLifetime lifetime)
     {
         _logger = logger;
+        _lifetime = lifetime;
         _ripper = new NicheImageRipper.Core.NicheImageRipper();
         _ripper.OnProgressChanged += (current, total) => ProgressChanged?.Invoke(current, total);
         _ripper.OnRipProgressChanged += (url, current, total) => RipProgressChanged?.Invoke(url, current, total);
@@ -103,6 +106,11 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
                     _logger.LogError("Ripping stopped: not enough disk space on the backend. The queue was kept; " +
                                      "free up space and start ripping again.");
                 }
+                else if (stopReason == RipStopReason.QueueFinished)
+                {
+                    // Ripping can't restart until _isRipping is cleared below, so nothing slips in mid-countdown
+                    await OnQueueCompleted(cancellation.Token);
+                }
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             {
@@ -118,6 +126,46 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
             }
         });
         return true;
+    }
+
+    /// <summary>
+    ///     Carries out <see cref="GeneralConfig.QueueCompletionAction"/> after a countdown. Setting it back to Nothing
+    ///     during the countdown cancels it.
+    /// </summary>
+    private async Task OnQueueCompleted(CancellationToken cancellationToken)
+    {
+        var action = NicheImageRipper.Core.NicheImageRipper.QueueCompletionAction;
+        if (action == QueueCompletionAction.Nothing)
+        {
+            return;
+        }
+
+        _logger.LogWarning("Queue finished; the service will {Action} in {Seconds} s. Set the queue completion " +
+                           "action to Nothing to cancel.", SystemPower.Describe(action),
+            SystemPower.Countdown.TotalSeconds);
+        await Task.Delay(SystemPower.Countdown, cancellationToken);
+        if (NicheImageRipper.Core.NicheImageRipper.QueueCompletionAction != action)
+        {
+            _logger.LogInformation("Queue completion action changed during the countdown; not acting on it.");
+            return;
+        }
+
+        if (action == QueueCompletionAction.Close)
+        {
+            // Host shutdown stops and saves the ripper, so there's nothing to save here
+            _lifetime.StopApplication();
+            return;
+        }
+
+        try
+        {
+            await _ripper.SaveData(cancellationToken);
+            SystemPower.Perform(action);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _logger.LogError(e, "Couldn't {Action}", SystemPower.Describe(action));
+        }
     }
 
     public bool IsRipping => Volatile.Read(ref _isRipping);
@@ -235,6 +283,11 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
         if (config.MaxConcurrentRips is not null)
         {
             existingConfig.MaxConcurrentRips = config.MaxConcurrentRips.Value;
+        }
+
+        if (config.QueueCompletionAction is not null)
+        {
+            existingConfig.QueueCompletionAction = config.QueueCompletionAction.Value;
         }
 
         if (config.MaxRetries is not null)

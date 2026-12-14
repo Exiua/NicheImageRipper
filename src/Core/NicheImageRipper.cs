@@ -93,6 +93,13 @@ public partial class NicheImageRipper : IDisposable
         set => Config.SubParserOverrides = value;
     }
 
+    /// <summary>What the front end does once ripping empties the queue.</summary>
+    public static QueueCompletionAction QueueCompletionAction
+    {
+        get => Config.QueueCompletionAction;
+        set => Config.QueueCompletionAction = value;
+    }
+
     public static bool SkipFailedDownloads
     {
         get => Config.SkipFailedDownloads;

@@ -24,6 +24,7 @@ public class LocalRipperClient : IRipperClient
     public event Action<int, int>? OnProgressChanged;
     public event Action<string, int, int>? OnRipProgressChanged;
     public event Action<RipStopReason>? OnRipStopped;
+    public event Action? OnQueueCompleted;
 
     static LocalRipperClient()
     {
@@ -48,9 +49,14 @@ public class LocalRipperClient : IRipperClient
     public async Task<bool> Rip(CancellationToken cancellationToken = default)
     {
         var stopReason = await _ripper.Rip(cancellationToken);
-        if (stopReason != RipStopReason.QueueFinished)
+        switch (stopReason)
         {
-            OnRipStopped?.Invoke(stopReason);
+            case RipStopReason.QueueFinished:
+                OnQueueCompleted?.Invoke();
+                break;
+            case RipStopReason.OutOfDiskSpace:
+                OnRipStopped?.Invoke(stopReason);
+                break;
         }
 
         return stopReason == RipStopReason.QueueFinished;

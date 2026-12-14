@@ -6,10 +6,21 @@ using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.Fapello;
 
-public class FapelloParser : HtmlParser, IHtmlParser
+public class FapelloParser : HtmlParser, IHtmlParser, IUpdatableHtmlParser
 {
     public static string ParserName => "fapello";
     public static string[] SupportedUrls => ["https://fapello.com/"];
+
+    // Posts are only added, so only new ones need downloading by default. A full diff also catches removed posts.
+    // Image URLs are permanent, so they are the item keys.
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    // The profile lists posts newest first
+    public NewItemPlacement NewItemPlacement => NewItemPlacement.Start;
+    public GalleryUpdateContext? UpdateContext { get; set; }
 
     public FapelloParser(WebDriver driver, Dictionary<string, string> requestHeaders,
                          FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, requestHeaders,

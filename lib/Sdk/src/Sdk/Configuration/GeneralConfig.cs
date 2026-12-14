@@ -26,6 +26,12 @@ public class GeneralConfig
     /// </summary>
     public int MaxConcurrentRips { get; set; } = 1;
 
+    /// <summary>
+    ///     What to do once ripping empties the queue. Not done when ripping stops early (an error, a full disk) or had
+    ///     nothing to rip.
+    /// </summary>
+    public QueueCompletionAction QueueCompletionAction { get; set; } = QueueCompletionAction.Nothing;
+
     /// <summary>Never used; renamed to <see cref="MaxConcurrentRips"/>.</summary>
     [Obsolete("Renamed to MaxConcurrentRips; kept only to read old config files.")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

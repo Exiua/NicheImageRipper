@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using NicheImageRipper.Core.DataStructures;
 using NicheImageRipper.Core.Enums;
 using NicheImageRipper.Core.History;
+using NicheImageRipper.Core.Utility;
 using NicheImageRipper.Gui.ExtensionMethods;
 using NicheImageRipper.Gui.Services;
 using NicheImageRipper.Gui.Services.Shared;
@@ -404,6 +405,14 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         set => SetSetting(ref field, value, v => RipperSettings.ReRipBehavior = v);
     }
 
+    public QueueCompletionAction[] QueueCompletionActions { get; } = Enum.GetValues<QueueCompletionAction>();
+
+    public QueueCompletionAction QueueCompletionAction
+    {
+        get;
+        set => SetSetting(ref field, value, v => RipperSettings.QueueCompletionAction = v);
+    }
+
     public GalleryUpdateMode[] GalleryUpdateModes { get; } = Enum.GetValues<GalleryUpdateMode>();
 
     public GalleryUpdateMode GalleryUpdateMode
@@ -512,6 +521,9 @@ public abstract class MainWindowViewModelBase : ViewModelBase
     public Interaction<UnfinishedUrlsViewModel, string?> ShowUnfinishedUrlsDialog { get; } = new();
     public Interaction<CurrentRipFilesViewModel, Unit> ShowCurrentRipFilesDialog { get; } = new();
 
+    /// <summary>Closes the main window, which saves before exiting.</summary>
+    public Interaction<Unit, Unit> CloseWindow { get; } = new();
+
     public event Action<int, int>? ProgressChanged;
     public event Action? ProgressErrored;
     public event Action<string, string, NotificationType, long>? OnNotification;
@@ -576,6 +588,17 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         // Overall progress is summed from each rip's, so it always matches the cards
         RipperClient.OnRipProgressChanged += OnRipProgressChanged;
         RipperClient.OnRipStopped += OnRipStopped;
+        RipperClient.OnQueueCompleted += () => Dispatcher.UIThread.Post(async void () =>
+        {
+            try
+            {
+                await OnQueueCompleted();
+            }
+            catch (Exception e)
+            {
+                Logger.LogError(e, "Failed to carry out the queue completion action");
+            }
+        });
     }
 
     private bool _initialized;
@@ -625,6 +648,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
             SkipFailedDownloads = RipperSettings.SkipFailedDownloads;
             SaveUnfinishedUrls = RipperSettings.SaveUnfinishedUrls;
             ReRipBehavior = RipperSettings.ReRipBehavior;
+            QueueCompletionAction = RipperSettings.QueueCompletionAction;
             GalleryUpdateMode = RipperSettings.GalleryUpdateMode;
             SubParserOverrides = RipperSettings.SubParserOverrides;
             MaxRetriesDisplay = RipperSettings.MaxRetries.ToString();
@@ -1141,6 +1165,56 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         SetProgressError();
         Notify("Ripping stopped: not enough disk space. The queue was kept; free up space, then select Rip to continue.",
             "Ripping stopped", NotificationType.Error, ISnackbar.BlockingErrorExpirationMs);
+    }
+
+    /// <summary>
+    ///     Carries out <see cref="QueueCompletionAction"/> after a countdown the user can cancel or skip. Called on the
+    ///     UI thread.
+    /// </summary>
+    private async Task OnQueueCompleted()
+    {
+        var action = QueueCompletionAction;
+        if (action == QueueCompletionAction.Nothing)
+        {
+            return;
+        }
+
+        var description = SystemPower.Describe(action);
+        var confirmation = await ShowConfirmationDialog.Handle(new ConfirmationViewModel
+        {
+            Message = $"All rips are done. NicheImageRipper will {description} in:",
+            AcceptText = "Now",
+            RejectText = "Cancel",
+            AutoAcceptAfter = SystemPower.Countdown,
+        });
+        if (confirmation?.Confirmed != true)
+        {
+            Notify($"Cancelled: didn't {description}", "Queue finished");
+            return;
+        }
+
+        // Ripping again during the countdown means the user wants to stay
+        if (RipInProgress)
+        {
+            return;
+        }
+
+        if (action == QueueCompletionAction.Close)
+        {
+            await CloseWindow.Handle(Unit.Default);
+            return;
+        }
+
+        try
+        {
+            await SaveDataAsync();
+            SystemPower.Perform(action);
+        }
+        catch (Exception e)
+        {
+            Logger.LogError(e, "Couldn't {Action}", description);
+            Notify($"Couldn't {description}: {e.Message}", "Queue finished", NotificationType.Error);
+        }
     }
 
     private void UpdateProgressDisplay()

@@ -22,6 +22,8 @@ public class Config : IValidatableObject
     public bool? SkipFailedDownloads { get; set; }
     [Range(1, int.MaxValue)]
     public int? MaxConcurrentRips { get; set; }
+    /// <summary>What the service does once ripping empties the queue; Close stops the service.</summary>
+    public QueueCompletionAction? QueueCompletionAction { get; set; }
     [Range(1, int.MaxValue)]
     public int? MaxRetries { get; set; }
     [Range(0, int.MaxValue)]

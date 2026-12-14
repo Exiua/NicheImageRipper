@@ -13,3 +13,4 @@
 - Videos with an `EmbedUrl` (external host) add that URL; otherwise a `https://api.iwara.tv/video/<id>` link named `<title>.mp4` tagged with the `iwara` link info.
 - Images resolve to `https://i.iwara.tv/image/original/<id>/<name>`; a missing image or empty file list aborts the rip.
 - `IwaraDownloadStrategy` downloads `iwara` links via `IwaraClient.DownloadVideo` with a 250-500ms jitter sleep; private and not-found videos are skipped rather than failed.
+- Updatable (`IUpdatableHtmlParser`): default `NewItemsOnly` stops paging videos/images after the first page with something ripped before and skips the per-image `GetImage` lookup for image posts already ripped; `FullDiff` fetches everything. Video keys are their URL (`https://api.iwara.tv/video/<id>` or the embed URL); image files are keyed `image:<imageId>/<index>`. New items are placed at the start (both lists are sorted by date, newest first), so a new image lands before the videos on a `NewItemsOnly` update.

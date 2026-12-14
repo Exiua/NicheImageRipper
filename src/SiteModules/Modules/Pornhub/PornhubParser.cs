@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using System.Web;
 using HtmlAgilityPack;
 using NicheImageRipper.Sdk.Common.ExtensionMethods;
 using NicheImageRipper.Sdk.DataStructures;
@@ -15,10 +16,27 @@ using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.Pornhub;
 
-public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INormalizingHtmlParser
+public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INormalizingHtmlParser, IUpdatableHtmlParser
 {
     public static string ParserName => "pornhub";
     public static string[] SupportedUrls => ["https://www.pornhub.com/"];
+
+    // Posts are only added, so an update only loads the posts not ripped yet. A full diff loads them all again, to
+    // also catch removed ones.
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    // Model and pornstar pages list their uploads newest first
+    public NewItemPlacement NewItemPlacement =>
+        IsProfileUrl(GivenUrl) ? NewItemPlacement.Start : NewItemPlacement.End;
+
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    /// <summary>Item keys of the links the last <see cref="Parse"/> returned, by URL.</summary>
+    private readonly Dictionary<string, string> _itemKeys = [];
+
     protected override int MaxEntriesPerBatch => 25;
     protected override string ParserKey => ParserName;
     public static IReadOnlyList<(string Pattern, UrlMatchKind Kind)> NormalizationPatterns { get; } =
@@ -57,23 +75,26 @@ public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INorm
         cookieJar.AddCookie(new Cookie("accessAgeDisclaimerPH", "1"));
         cookieJar.AddCookie(new Cookie("adBlockAlertHidden", "1"));
         Driver.Refresh();
+        _itemKeys.Clear();
         var soup = await Soupify(cancellationToken: cancellationToken);
         string dirName;
         List<StringFileLinkWrapper> images;
-        if (CurrentUrl.Contains("/model/") || CurrentUrl.Contains("/pornstar/"))
+        if (IsProfileUrl(CurrentUrl))
         {
             dirName = soup.SelectSingleNodeOrThrow("//h1[@itemprop='name']").InnerText;
-            var posts = TimeSensitiveParserStateManager.GetLinks(ParserKey, GivenUrl);
-            if (posts is null)
-            {
-                posts = await GetLinks(cancellationToken);
-                TimeSensitiveParserStateManager.StoreLinks(ParserKey, GivenUrl, posts);
-            }
-
+            // Always listed again: a stored list is from an earlier rip, so it would hide every post added since
+            var posts = await GetLinks(cancellationToken);
             images = [];
             var cachePosts = new List<string>();
+            var newOnly = UpdateContext?.Strategy == GalleryUpdateStrategy.NewItemsOnly;
             foreach (var (i, post)in posts.Enumerate())
             {
+                if (newOnly && IsKnownPost(post))
+                {
+                    Logger.Debug("Skipping post {post}, ripped before", post);
+                    continue;
+                }
+
                 for (var attempt = 0;; attempt++)
                 {
                     try
@@ -81,15 +102,9 @@ public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INorm
                         Logger.Information("Parsing post {i}/{totalPosts}: {post}", i + 1, posts.Count, post);
                         soup = await Soupify(post, cancellationToken: cancellationToken);
                         var (postImages, _, extraPosts) = await PornhubLinkExtractor(soup, cancellationToken);
-                        if (extraPosts is not null)
-                        {
-                            cachePosts.AddRange(extraPosts);
-                        }
-                        else
-                        {
-                            cachePosts.Add(post);
-                        }
-
+                        var imagePosts = extraPosts ?? [post];
+                        cachePosts.AddRange(imagePosts);
+                        RecordKeys(postImages, imagePosts);
                         images.AddRange(postImages);
                         if (i % PostsPerPause == 0)
                         {
@@ -122,20 +137,19 @@ public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INorm
                 }
             }
 
-            // Allows replacement of albums with each individual photo link
-            if (cachePosts.Count > posts.Count)
-            {
-                TimeSensitiveParserStateManager.StoreLinks(ParserKey, GivenUrl, cachePosts);
-            }
+            // Albums are replaced with each individual photo link
+            StoreRefreshLinks(images, cachePosts);
         }
         else
         {
+            var pageUrl = CurrentUrl;
             var (tempImages, dir, extraPosts) = await PornhubLinkExtractor(soup, cancellationToken);
             images = tempImages;
             dirName = dir;
+            RecordKeys(images, extraPosts ?? [pageUrl]);
             if (extraPosts is not null)
             {
-                TimeSensitiveParserStateManager.StoreLinks(ParserKey, GivenUrl, extraPosts);
+                StoreRefreshLinks(images, extraPosts);
             }
         }
 
@@ -148,6 +162,83 @@ public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INorm
         var soup = await Soupify(link, cancellationToken: cancellationToken);
         var (images, _, _) = await PornhubLinkExtractor(soup, cancellationToken);
         return images[0];
+    }
+
+    /// <summary>
+    ///     Posts are keyed by their id (<c>video:&lt;viewkey&gt;</c>, <c>photo:&lt;id&gt;</c>, <c>gif:&lt;id&gt;</c>),
+    ///     as file links are signed and expire.
+    /// </summary>
+    public string GetItemKey(FileLink link) => _itemKeys.GetValueOrDefault(link.Url, link.Url);
+
+    private static bool IsProfileUrl(string url) => url.Contains("/model/") || url.Contains("/pornstar/");
+
+    /// <summary>A post's key from its URL, or its path if it isn't a known post type.</summary>
+    private static string GetPostKey(string postUrl)
+    {
+        var viewKey = PornhubViewKeyRegex().Match(postUrl);
+        if (viewKey.Success)
+        {
+            return $"video:{viewKey.Groups[1].Value}";
+        }
+
+        var segments = new Uri(new Uri(SupportedUrls[0]), postUrl).AbsolutePath
+                       .Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments is [var kind, var id, ..] ? $"{kind}:{id}" : $"post:{string.Join('/', segments)}";
+    }
+
+    /// <summary>Whether a post was ripped before. Albums never are, as only their photos are items.</summary>
+    private bool IsKnownPost(string postUrl) => UpdateContext?.IsKnown(GetPostKey(postUrl)) ?? false;
+
+    /// <summary>The URL a link's <see cref="FileLink"/> will have.</summary>
+    private static string GetLinkUrl(StringFileLinkWrapper link)
+    {
+        if (link.IsFileLink)
+        {
+            return link.FileLink.Url;
+        }
+
+        var url = HttpUtility.HtmlDecode(link.Url.Trim()).Replace("\n", "");
+        return url.StartsWith("//") ? $"https:{url}" : url;
+    }
+
+    /// <summary>
+    ///     Records the keys of the links from <paramref name="posts"/>, matched by position. A URL seen before keeps its
+    ///     first key, as RipInfo only keeps the first of repeated URLs.
+    /// </summary>
+    private void RecordKeys(List<StringFileLinkWrapper> links, IReadOnlyList<string> posts)
+    {
+        for (var i = 0; i < links.Count && i < posts.Count; i++)
+        {
+            _itemKeys.TryAdd(GetLinkUrl(links[i]), GetPostKey(posts[i]));
+        }
+    }
+
+    /// <summary>
+    ///     Stores the posts to refresh expired links from. <see cref="TimeSensitiveHtmlParser.UpdateLinks"/> matches
+    ///     them to the links being downloaded by position, and only the first link of each URL and of each item key
+    ///     is downloaded (minus, on an update rip, the items ripped before), so only those links' posts are stored.
+    /// </summary>
+    private void StoreRefreshLinks(List<StringFileLinkWrapper> links, List<string> posts)
+    {
+        var seenUrls = new HashSet<string>();
+        var seenKeys = new HashSet<string>();
+        var stored = new List<string>();
+        for (var i = 0; i < links.Count && i < posts.Count; i++)
+        {
+            if (!seenUrls.Add(links[i].ToString()))
+            {
+                continue;
+            }
+
+            var linkUrl = GetLinkUrl(links[i]);
+            var key = _itemKeys.GetValueOrDefault(linkUrl, linkUrl);
+            if (seenKeys.Add(key) && !(UpdateContext?.IsKnown(key) ?? false))
+            {
+                stored.Add(posts[i]);
+            }
+        }
+
+        TimeSensitiveParserStateManager.StoreLinks(ParserKey, GivenUrl, stored);
     }
 
     private async Task<List<string>> GetLinks(CancellationToken cancellationToken = default)
@@ -183,7 +274,17 @@ public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INorm
                 break;
             }
 
-            posts.AddRange(postNodes.Select(postNode => $"https://www.pornhub.com{postNode.GetHref()}"));
+            var pagePosts = postNodes.Select(postNode => $"https://www.pornhub.com{postNode.GetHref()}").ToList();
+            posts.AddRange(pagePosts);
+            // The list is newest first, so once a whole page was ripped before, so was everything after it
+            var pageVideos = pagePosts.Where(post => post.Contains("view_video")).ToList();
+            if (UpdateContext?.Strategy == GalleryUpdateStrategy.NewItemsOnly && pageVideos.Count > 0 &&
+                pageVideos.All(IsKnownPost))
+            {
+                Logger.Debug("Stopping at a page of videos ripped before");
+                break;
+            }
+
             var nextPage = soup.SelectSingleNode("//li[@class='page_next omega']");
             if (nextPage is null)
             {
@@ -248,6 +349,11 @@ public partial class PornhubParser : TimeSensitiveHtmlParser, IHtmlParser, INorm
             dirName = soup.SelectSingleNodeOrThrow("//h1[@class='photoAlbumTitleV2']").InnerText.Trim();
             var posts = soup.SelectSingleNodeOrThrow("//ul[@class='photosAlbumsListing albumViews preloadImage']")
                             .SelectNodesOrThrow(".//a").Select(a => "https://www.pornhub.com" + a.GetHref()).ToList();
+            if (UpdateContext?.Strategy == GalleryUpdateStrategy.NewItemsOnly)
+            {
+                posts = posts.Where(post => !IsKnownPost(post)).ToList();
+            }
+
             files = [];
             foreach (var post in posts)
             {

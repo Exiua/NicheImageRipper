@@ -1,3 +1,6 @@
+using System;
+using ReactiveUI;
+
 namespace NicheImageRipper.Gui.ViewModels;
 
 public class ConfirmationViewModel : ViewModelBase
@@ -17,4 +20,14 @@ public class ConfirmationViewModel : ViewModelBase
     public bool MaskInput { get; set; }
 
     public string Input { get; set; } = "";
+
+    /// <summary>Accepts on its own after this long unless the user answers first; the time left is shown.</summary>
+    public TimeSpan? AutoAcceptAfter { get; set; }
+
+    /// <summary>The time left before <see cref="AutoAcceptAfter"/> accepts, as text; null without a countdown.</summary>
+    public string? CountdownText
+    {
+        get;
+        set => this.RaiseAndSetIfChanged(ref field, value);
+    }
 }

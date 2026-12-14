@@ -23,11 +23,13 @@
             </ExperimentalAcrylicBorder.Material>
         </ExperimentalAcrylicBorder>
 
-        <Grid ColumnDefinitions="*" RowDefinitions="Auto, Auto, Auto" Margin="50" VerticalAlignment="Center">
+        <Grid ColumnDefinitions="*" RowDefinitions="Auto, Auto, Auto, Auto" Margin="50" VerticalAlignment="Center">
             <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Message}" TextWrapping="Wrap" Margin="0, 0, 0, 50" />
-            <TextBox Grid.Row="1" Grid.Column="0" Name="InputBox" Text="{Binding Input}" IsVisible="{Binding ShowInput}"
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding CountdownText}" FontSize="24" HorizontalAlignment="Center"
+                       IsVisible="{Binding CountdownText, Converter={x:Static ObjectConverters.IsNotNull}}" Margin="0, -30, 0, 30" />
+            <TextBox Grid.Row="2" Grid.Column="0" Name="InputBox" Text="{Binding Input}" IsVisible="{Binding ShowInput}"
                      PasswordChar="•" RevealPassword="{Binding !MaskInput}" Margin="0, 0, 0, 30" />
-            <StackPanel Grid.Row="2" Grid.Column="0" Orientation="Horizontal" Spacing="50" HorizontalAlignment="Center">
+            <StackPanel Grid.Row="3" Grid.Column="0" Orientation="Horizontal" Spacing="50" HorizontalAlignment="Center">
                 <Button Click="Accept" Content="{Binding AcceptText}" />
                 <Button Click="Reject" Content="{Binding RejectText}" IsVisible="{Binding ShowReject}" />
             </StackPanel>

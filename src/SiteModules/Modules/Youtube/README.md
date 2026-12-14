@@ -14,3 +14,4 @@
 - URL normalization keeps only the `v` query param.
 - `YoutubeLinkRule`: matches youtube.com/youtu.be links (e.g. found by other parsers), normalizes `youtu.be/<id>` and `/embed/<id>` to `watch?v=<id>`, uses the video id as filename, and tags links with `YoutubeLinkInfo.YoutubeVideo`.
 - `YoutubeVideoDownloadStrategy`: downloads `YoutubeVideo` links via yt-dlp. On an age-restriction error, retries with cookies from `yt_cookies.txt` in AppData if that file exists.
+- Updatable (`IUpdatableHtmlParser`): default `NewItemsOnly` only downloads videos not ripped before (yt-dlp still lists the whole channel/playlist); `FullDiff` returns them all. Item keys are the `watch?v=<id>` URLs, which only depend on the video id. Channels list newest first, so new videos are placed at the start; for `/playlist` URLs, at the end.

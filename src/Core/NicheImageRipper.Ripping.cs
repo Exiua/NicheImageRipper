@@ -239,7 +239,7 @@ public partial class NicheImageRipper
     ///     Rips queued URLs until the queue is empty, up to <see cref="MaxConcurrentRips"/> at once but never two of the
     ///     same site. URLs queued while it runs are picked up straight away. If a URL fails, no more rips start and the
     ///     ones running are left to finish before the failure is rethrown. If the disk fills up, the running rips are
-    ///     cancelled.
+    ///     cancelled. Returns <see cref="RipStopReason.NothingToRip"/> if the queue was already empty.
     /// </summary>
     /// <exception cref="InvalidOperationException">A rip is already running.</exception>
     public async Task<RipStopReason> Rip(CancellationToken cancellationToken = default)
@@ -255,6 +255,7 @@ public partial class NicheImageRipper
             var running = new Dictionary<Task<RipUrlResult>, RipSlot>();
             ExceptionDispatchInfo? failure = null;
             var outOfDiskSpace = false;
+            var anyStarted = false;
 
             PrepareRippers();
             Logger.Debug("Starting rip");
@@ -269,6 +270,7 @@ public partial class NicheImageRipper
                         foreach (var slot in StartRips())
                         {
                             running.Add(Task.Run(() => RipUrl(slot, stopRips.Token), CancellationToken.None), slot);
+                            anyStarted = true;
                         }
                     }
                     catch (Exception e)
@@ -334,7 +336,7 @@ public partial class NicheImageRipper
             }
 
             failure?.Throw();
-            return RipStopReason.QueueFinished;
+            return anyStarted ? RipStopReason.QueueFinished : RipStopReason.NothingToRip;
         }
         finally
         {

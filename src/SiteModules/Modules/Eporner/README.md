@@ -13,3 +13,4 @@
 - Playlists are detected (`EpornerProfileSections.Playlists`) but not ripped (code commented out).
 - Other URL types throw "Unknown Eporner URL type".
 - `EpornerProfileSections.cs`: flags enum for the profile tabs.
+- Updatable (`IUpdatableHtmlParser`): default `NewItemsOnly` skips loading videos and galleries ripped before (the profile lists are still paged in full); `FullDiff` loads them all again. Item keys are `video:<id>` for videos (download links aren't guaranteed stable) and `gallery:<id>/<index>` for gallery images. Profiles list newest first, so new items are placed at the start.

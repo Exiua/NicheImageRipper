@@ -24,6 +24,7 @@ public interface IRipperSettings : IAsyncInitialization
     public bool SkipFailedDownloads { get; set; }
     public bool SaveUnfinishedUrls { get; set; }
     public ReRipBehavior ReRipBehavior { get; set; }
+    public QueueCompletionAction QueueCompletionAction { get; set; }
     public GalleryUpdateMode GalleryUpdateMode { get; set; }
     public SubParserOverrideMode SubParserOverrides { get; set; }
     public string FlareSolverrUri { get; set; }

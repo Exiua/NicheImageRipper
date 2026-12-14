@@ -10,10 +10,32 @@ using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.Porn3dx;
 
-public class Porn3dxParser : HtmlParser, IHtmlParser
+public class Porn3dxParser : HtmlParser, IHtmlParser, IUpdatableHtmlParser
 {
     public static string ParserName => "porn3dx";
     public static string[] SupportedUrls => ["https://porn3dx.com/"];
+
+    private const string ItemKeyPrefix = "post:";
+
+    // Posts are only added, so only visiting posts not ripped before is the default. A full diff revisits every post
+    // to also catch deleted ones
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    // The profile lists the newest posts first
+    public NewItemPlacement NewItemPlacement => NewItemPlacement.Start;
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    /// <summary>Item keys of the links the last parse returned, by URL.</summary>
+    private readonly Dictionary<string, string> _itemKeys = [];
+
+    /// <summary>
+    ///     Files are keyed by their post's path and position (<c>post:{path}/{index}</c>), so an update rip can skip
+    ///     visiting posts it already ripped, and videos (whose CDN URLs can change between rips) stay the same item.
+    /// </summary>
+    public string GetItemKey(FileLink link) => _itemKeys.GetValueOrDefault(link.Url, link.Url);
 
     public Porn3dxParser(WebDriver driver,  Dictionary<string, string> requestHeaders,
                          FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, 
@@ -74,10 +96,20 @@ public class Porn3dxParser : HtmlParser, IHtmlParser
             id++;
         }
 
+        _itemKeys.Clear();
+        var knownPosts = GetPostsToSkip();
         var images = new List<StringFileLinkWrapper>();
         foreach (var (i, post)in posts.Enumerate())
         {
+            var postPath = new Uri(new Uri(origUrl), post).AbsolutePath.Trim('/');
+            if (knownPosts.Contains(postPath))
+            {
+                Logger.Debug("Skipping post ripped before: {Post}", post);
+                continue;
+            }
+
             var contentFound = false;
+            var postStart = images.Count;
             Logger.Information("Parsing post {i} of {totalPosts}", i + 1, posts.Count);
             while (!contentFound)
             {
@@ -149,8 +181,46 @@ public class Porn3dxParser : HtmlParser, IHtmlParser
                     }
                 }
             }
+
+            RecordItemKeys(postPath, images.Skip(postStart));
         }
 
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);
+    }
+
+    /// <summary>
+    ///     Posts to skip visiting on this rip: those with files among the items already ripped, on a
+    ///     <see cref="GalleryUpdateStrategy.NewItemsOnly"/> update. Empty otherwise, as a full diff needs every post.
+    /// </summary>
+    private HashSet<string> GetPostsToSkip()
+    {
+        var posts = new HashSet<string>();
+        if (UpdateContext is not { Strategy: GalleryUpdateStrategy.NewItemsOnly } context)
+        {
+            return posts;
+        }
+
+        foreach (var key in context.KnownItemKeys)
+        {
+            var indexSeparator = key.LastIndexOf('/');
+            if (key.StartsWith(ItemKeyPrefix, StringComparison.Ordinal) && indexSeparator > ItemKeyPrefix.Length)
+            {
+                posts.Add(key[ItemKeyPrefix.Length..indexSeparator]);
+            }
+        }
+
+        return posts;
+    }
+
+    /// <summary>Records the item keys of a post's files, in the order they're added to the rip.</summary>
+    private void RecordItemKeys(string postPath, IEnumerable<StringFileLinkWrapper> links)
+    {
+        foreach (var (i, link) in links.Enumerate())
+        {
+            // Keyed by FileLink.Url, which RipInfo normalizes from the raw URL (videos resolve to their playlist URL).
+            // A URL seen before keeps its first key, as RipInfo only keeps the first of repeated URLs
+            _itemKeys.TryAdd(FileLink.WithDownloadResolvedFilename(link.ToString(), FilenameScheme).Url,
+                $"{ItemKeyPrefix}{postPath}/{i}");
+        }
     }
 }

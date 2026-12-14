@@ -66,6 +66,13 @@ public sealed class RipSchedulerTest : IDisposable
     }
 
     [Fact]
+    public async Task EmptyQueueHasNothingToRip()
+    {
+        // Front ends only carry out the queue completion action (e.g. shutting down) when something was ripped
+        Assert.Equal(RipStopReason.NothingToRip, await _ripper.Rip().WaitAsync(Timeout));
+    }
+
+    [Fact]
     public async Task OneAtATimeByDefault()
     {
         _config.MaxConcurrentRips = 1;

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Web;
 using HtmlAgilityPack;
 using NicheImageRipper.Sdk.Cache;
 using NicheImageRipper.Sdk.Common.ExtensionMethods;
@@ -10,12 +11,28 @@ using OpenQA.Selenium;
 using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.Archivebate;
-public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
+public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner, IUpdatableHtmlParser
 {
     private const string CachePath = "archivebateCache.json";
     private const int MaxConcurrentDownloads = 30;
     public static string ParserName => "archivebate";
     public static string[] SupportedUrls => ["https://www.archivebate.com/", "https://archivebate.com/", "https://archivebate.cc/"];
+
+    // Videos are only added, so an update only loads the posts not ripped yet. A full diff loads every post again,
+    // to also catch removed videos.
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    // Profiles list posts newest first
+    public NewItemPlacement NewItemPlacement => NewItemPlacement.Start;
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    /// <summary>Item keys of the links the last <see cref="Parse"/> returned, by URL.</summary>
+    private readonly Dictionary<string, string> _itemKeys = [];
+
+    private static readonly Uri UrlBase = new("https://localhost/");
 
     public ArchivebateParser(WebDriver driver,  Dictionary<string, string> requestHeaders, FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver,  requestHeaders, IHtmlParser.GetFilenameScheme<ArchivebateParser>(filenameScheme))
     {
@@ -27,6 +44,7 @@ public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
     /// <returns>A RipInfo object containing the image links and the directory name</returns>
     public override async Task<RipInfo> Parse(CancellationToken cancellationToken = default)
     {
+        _itemKeys.Clear();
         var verifyButton = Driver.FindElement(By.Id("verify"));
         Driver.Click(verifyButton);
         var soup = await Soupify(cancellationToken: cancellationToken);
@@ -38,7 +56,8 @@ public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
             soup = await Soupify(xpath: "//p[@class='mt-3 text-white mb-0']", cancellationToken: cancellationToken);
             dirName = soup.SelectSingleNodeOrThrow("//p[@class='mt-3 text-white mb-0']").InnerText;
             List<string> posts;
-            if (File.Exists(CachePath))
+            // The cached list is from an earlier rip, so it would hide every post added since
+            if (UpdateContext is null && File.Exists(CachePath))
             {
                 Logger.Information("Using cached post URLs from {CachePath}", CachePath);
                 var temp = JsonUtility.Deserialize<Dictionary<string, List<string>>>(CachePath);
@@ -63,8 +82,16 @@ public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
                 posts = await GetPageUrls(soup, profileName);
             }
 
+            var newOnly = UpdateContext?.Strategy == GalleryUpdateStrategy.NewItemsOnly;
             foreach (var(i, post)in posts.Enumerate())
             {
+                var key = GetPostKey(post);
+                if (newOnly && UpdateContext!.IsKnown(key))
+                {
+                    Logger.Debug("Skipping post {Url}, ripped before", post);
+                    continue;
+                }
+
                 Logger.Information("Parsing post {Current} of {Total}: {Url}", i + 1, posts.Count, post);
                 CurrentUrl = post;
                 await Task.Delay(UiSettleDelay, cancellationToken);
@@ -72,6 +99,7 @@ public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
                 var url = await GetVideoUrl(cancellationToken);
                 if (!url.IsNullOrEmpty())
                 {
+                    RecordKey(url, key);
                     images.Add(url);
                 }
             }
@@ -82,9 +110,11 @@ public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
             title = CompactSpaces(title);
             var performer = soup.SelectSingleNodeOrThrow("//div[@class='info d-flex align-items-center']//a").InnerText;
             dirName = $"{performer} - {title}";
+            var key = GetPostKey(CurrentUrl);
             var url = await GetVideoUrl(cancellationToken);
             if (!url.IsNullOrEmpty())
             {
+                RecordKey(url, key);
                 images.Add(url);
             }
 
@@ -94,6 +124,16 @@ public partial class ArchivebateParser : HtmlParser, IHtmlParser, ICacheOwner
         // Url used for the webdriver must be the same as the one used for downloading the video, otherwise it will 403
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme, referer: null, maxConcurrentDownloads: MaxConcurrentDownloads);
     }
+
+    /// <summary>Videos are keyed by their post, as the player's video URLs aren't permanent.</summary>
+    public string GetItemKey(FileLink link) => _itemKeys.GetValueOrDefault(link.Url, link.Url);
+
+    /// <summary>A post's key from its URL: the path, so it survives a change of domain.</summary>
+    private static string GetPostKey(string postUrl) => $"video:{new Uri(UrlBase, postUrl).AbsolutePath.Trim('/')}";
+
+    /// <summary>Records a video URL's key under the URL its <see cref="FileLink"/> will have. A URL seen before keeps
+    /// its first key, as RipInfo only keeps the first of repeated URLs.</summary>
+    private void RecordKey(string url, string key) => _itemKeys.TryAdd(HttpUtility.HtmlDecode(url.Trim()), key);
 
     private async Task<List<string>> GetPageUrls(HtmlNode soup, string profileName)
     {

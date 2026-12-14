@@ -12,3 +12,4 @@
 - Pages through all projects (100ms sleep between pages), then fetches each project's JSON; one retry after 5s on `HttpRequestException`.
 - Asset URLs are upgraded from `/large/` to `/4k/`.
 - Dir name is the `h1.artist-name` text.
+- Updatable (`IUpdatableHtmlParser`): default `NewItemsOnly` skips fetching the JSON of projects ripped before (the project list is still paged in full, as its order isn't verified); `FullDiff` fetches every project. Item keys are `project:<hashId>/<assetId>`, as asset URLs vary in CDN host and carry a timestamp query. New items are placed at the start.

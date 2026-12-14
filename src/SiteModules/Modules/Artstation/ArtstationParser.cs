@@ -9,10 +9,53 @@ using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.Artstation;
 
-public class ArtstationParser : HtmlParser
+public class ArtstationParser : HtmlParser, IUpdatableHtmlParser
 {
+    private const string ItemKeyPrefix = "project:";
+
     public static string ParserName => "artstation";
     public static string[] SupportedUrls { get; } = ["https://www.artstation.com/"];
+
+    // Projects are only added, so by default projects ripped before aren't fetched again. A full diff fetches every
+    // project to also catch assets added to an existing project
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    // Projects are listed newest first
+    public NewItemPlacement NewItemPlacement => NewItemPlacement.Start;
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    /// <summary>Item keys of the links the last parse returned, by URL.</summary>
+    private readonly Dictionary<string, string> _itemKeys = [];
+
+    /// <summary>
+    ///     Assets are keyed by project and asset id (<c>project:{hashId}/{assetId}</c>), as their URLs vary in CDN host
+    ///     and carry a timestamp query.
+    /// </summary>
+    public string GetItemKey(FileLink link) => _itemKeys.GetValueOrDefault(link.Url, link.Url);
+
+    /// <summary>Projects with assets among the items already ripped, on a NewItemsOnly update.</summary>
+    private HashSet<string> GetProjectsToSkip()
+    {
+        var projects = new HashSet<string>();
+        if (UpdateContext is not { Strategy: GalleryUpdateStrategy.NewItemsOnly } context)
+        {
+            return projects;
+        }
+
+        foreach (var key in context.KnownItemKeys)
+        {
+            var separator = key.LastIndexOf('/');
+            if (key.StartsWith(ItemKeyPrefix, StringComparison.Ordinal) && separator > ItemKeyPrefix.Length)
+            {
+                projects.Add(key[ItemKeyPrefix.Length..separator]);
+            }
+        }
+
+        return projects;
+    }
 
     public ArtstationParser(WebDriver driver, Dictionary<string, string> requestHeaders,
                             FilenameScheme filenameScheme = Sdk.Enums.FilenameScheme.Original) : base(driver,
@@ -83,9 +126,16 @@ public class ArtstationParser : HtmlParser
 
         #region Get Media Links
 
+        _itemKeys.Clear();
+        var projectsToSkip = GetProjectsToSkip();
         var images = new List<StringFileLinkWrapper>();
         foreach (var post in posts)
         {
+            if (projectsToSkip.Contains(post))
+            {
+                continue;
+            }
+
             var url = $"https://www.artstation.com/projects/{post}.json";
             HttpResponseMessage response;
             try
@@ -99,8 +149,14 @@ public class ArtstationParser : HtmlParser
             }
 
             var responseData = await response.Content.ReadFromJsonAsync<Project>(cancellationToken: cancellationToken);
-            var urls = responseData!.Assets.Select(asset => asset.ImageUrl.Replace("/large/", "/4k/"));
-            images.AddRange(urls.ToStringFileLinks());
+            foreach (var (i, asset) in responseData!.Assets.Enumerate())
+            {
+                var link = FileLink.Create(asset.ImageUrl.Replace("/large/", "/4k/"), FilenameScheme);
+                // Position as a fallback, in case an asset has no id
+                var assetId = asset.Id != 0 ? asset.Id.ToString() : $"#{i}";
+                _itemKeys.TryAdd(link.Url, $"{ItemKeyPrefix}{post}/{assetId}");
+                images.Add(link);
+            }
         }
 
         #endregion
@@ -140,6 +196,9 @@ public class ArtstationParser : HtmlParser
 
     private class Asset
     {
+        [JsonPropertyName("id")]
+        public long Id { get; set; }
+
         [JsonPropertyName("image_url")]
         public string ImageUrl { get; set; } = null!;
     }

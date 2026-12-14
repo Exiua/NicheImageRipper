@@ -37,3 +37,11 @@ Shared abstract base parsers and a link rule used by other modules. No parser he
 ## GenericTubeSitesLinkRule
 
 Link rule `generic-tube-sites` (`PenultimateSegmentLinkRule`): for download URLs on `porndr.com`, `abxxx.com`, `love4porn.com`, `asianviralhub.com`, `hdzog.com`, `privatehomeclips.com`, `x-x-x.tube`, the filename is the penultimate URL path segment. Matching is a plain substring check on the URL. Not referenced directly by any parser.
+
+## ChapterItemKeys
+
+Not a parser. Item keys for updatable manga/comic series parsers (`ApComics`, `MangaDex`, `Manganato`, `MangaPark`, `OmegaScans`, `PornComic`, `PornComics18`, `Toonily`).
+
+- Each page is keyed `chapter:<chapter>/<pageIndex>`, recorded by URL as the parser reads each chapter (`AddChapter`). Comix uses the same format.
+- `GetChaptersToSkip` reads the chapters already ripped back out of the update context's known keys (only for `NewItemsOnly`). The chapter part may contain `/`; the page index is after the last one.
+- `ChapterFromUrl` uses the chapter URL's path, so keys survive a change of domain.

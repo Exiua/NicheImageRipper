@@ -12,3 +12,4 @@
 - Art posts: multi-image `art-images` block, a clickable `art-view-gallery` (clicks "next" until a link repeats, clicking a blackout overlay if the click is intercepted), or a single `div.image img`.
 - Movies: clicks the video barrier, opens Display Options and selects the highest resolution, then polls until the `<source>` src is no longer a `data:` URL. Without a video barrier it assumes emulated Flash and extracts the `swf:` URL from a script.
 - Doc comment on `Parse` mistakenly says rule34.xxx.
+- Updatable (`IUpdatableHtmlParser`): default `NewItemsOnly` skips visiting art and movie posts already ripped (the listings are still loaded in full); `FullDiff` visits every post. Item keys are `post:<postPath>/<index>` (the post URL's path), so file URLs' cache-busting `?f...` queries can change. New items are placed at the start (listings are newest first), so a new movie lands before the art on a `NewItemsOnly` update.

@@ -9,10 +9,24 @@ using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.Rule34Video;
 
-public class Rule34VideoParser : HtmlParser, IHtmlParser
+public class Rule34VideoParser : HtmlParser, IHtmlParser, IUpdatableHtmlParser
 {
     public static string ParserName => "rule34video";
     public static string[] SupportedUrls => ["https://rule34video.com/"];
+
+    // Videos are only added, so an update only loads the pages of videos not ripped yet. A full diff loads them all
+    // again, to also catch removed or reordered videos.
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    // Model and member pages list videos newest first
+    public NewItemPlacement NewItemPlacement => NewItemPlacement.Start;
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    /// <summary>Item keys of the links the last <see cref="Parse"/> returned, by URL.</summary>
+    private readonly Dictionary<string, string> _itemKeys = [];
 
     // Skips the age verification popup
     private static readonly List<Dictionary<string, string>> RequestCookies =
@@ -32,6 +46,7 @@ public class Rule34VideoParser : HtmlParser, IHtmlParser
     /// <returns>A RipInfo object containing the image links and the directory name</returns>
     public override async Task<RipInfo> Parse(CancellationToken cancellationToken = default)
     {
+        _itemKeys.Clear();
         var soup = await SolveParse(cookies: RequestCookies, cancellationToken: cancellationToken);
         string dirName;
         List<StringFileLinkWrapper> files;
@@ -48,8 +63,11 @@ public class Rule34VideoParser : HtmlParser, IHtmlParser
         else if (CurrentUrl.Contains("/video/"))
         {
             files = [];
+            var key = GetVideoKey(CurrentUrl);
             (var downloadLink, dirName) = await GetVideoDownloadUrl(soup: soup, cancellationToken: cancellationToken);
             var fileLink = FileLink.WithFilename(downloadLink, $"{dirName}.mp4", FilenameScheme);
+            // A URL seen before keeps its first key, as RipInfo only keeps the first of repeated URLs
+            _itemKeys.TryAdd(fileLink.Url, key);
             files.Add(fileLink);
         }
         else if (CurrentUrl.Contains("/search/"))
@@ -157,14 +175,35 @@ public class Rule34VideoParser : HtmlParser, IHtmlParser
                                                                     CancellationToken cancellationToken)
     {
         var files = new List<StringFileLinkWrapper>();
+        var newOnly = UpdateContext?.Strategy == GalleryUpdateStrategy.NewItemsOnly;
         foreach (var post in videoPosts)
         {
+            var key = GetVideoKey(post);
+            if (newOnly && UpdateContext!.IsKnown(key))
+            {
+                Logger.Debug("Skipping post {Post}, ripped before", post);
+                continue;
+            }
+
             var (downloadLink, title) = await GetVideoDownloadUrl(post: post, cancellationToken: cancellationToken);
             var fileLink = FileLink.WithFilename(downloadLink, $"{title}.mp4", FilenameScheme);
+            // A URL seen before keeps its first key, as RipInfo only keeps the first of repeated URLs
+            _itemKeys.TryAdd(fileLink.Url, key);
             files.Add(fileLink);
         }
 
         return files;
+    }
+
+    /// <summary>Videos are keyed by id, as download links carry a hash that isn't guaranteed to stay the same.</summary>
+    public string GetItemKey(FileLink link) => _itemKeys.GetValueOrDefault(link.Url, link.Url);
+
+    /// <summary>A video's key from its page URL (<c>/video/&lt;id&gt;/&lt;slug&gt;/</c>), or its path if it doesn't match.</summary>
+    private static string GetVideoKey(string videoUrl)
+    {
+        var segments = new Uri(new Uri(SupportedUrls[0]), videoUrl).AbsolutePath
+                       .Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments is ["video", var id, ..] ? $"video:{id}" : $"video:{string.Join('/', segments)}";
     }
 
     private async Task<(string, string)> GetVideoDownloadUrl(HtmlNode? soup = null, string? post = null,

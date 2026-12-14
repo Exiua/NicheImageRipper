@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using NicheImageRipper.Sdk.Common.ExtensionMethods;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Enums;
@@ -9,10 +10,32 @@ using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.Pixiv;
 
-public class PixivParser : HtmlParser, IHtmlParser
+public partial class PixivParser : HtmlParser, IHtmlParser, IUpdatableHtmlParser
 {
     public static string ParserName => "pixiv";
     public static string[] SupportedUrls => ["https://www.pixiv.net/"];
+
+    // Illusts are only added, so by default paging stops once it reaches illusts ripped before. A full diff lists
+    // every illust to also catch pages added to an existing illust
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    // The API lists illusts newest first
+    public NewItemPlacement NewItemPlacement => NewItemPlacement.Start;
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    /// <summary>
+    ///     Original images are keyed by illust id and page (<c>illust:{id}/{page}</c>), as their URL path holds the
+    ///     upload time, which changes when the artist edits the illust. Other links (ugoira, external) are their URL.
+    /// </summary>
+    public string GetItemKey(FileLink link) => GetItemKey(link.Url);
+
+    private static string GetItemKey(string url) =>
+        OriginalImageRegex().Match(url) is { Success: true } match
+            ? $"illust:{match.Groups[1].Value}/{match.Groups[2].Value}"
+            : url;
 
     private PixivApiClient PixivClient { get; set; } = new();
 
@@ -51,13 +74,17 @@ public class PixivParser : HtmlParser, IHtmlParser
         var userIllusts = await client.UserIllusts(artistId, cancellationToken: cancellationToken);
         var dirName = $"[Pixiv] {userIllusts.User.Name} ({artistId})";
         var images = new List<StringFileLinkWrapper>();
+        var newOnly = UpdateContext?.Strategy == GalleryUpdateStrategy.NewItemsOnly;
         var page = 0;
         while (true)
         {
             page++;
             Logger.Information("Parsing page {Page}", page);
+            var pageIllusts = 0;
+            var pageKnown = 0;
             foreach (var illust in userIllusts.Illusts)
             {
+                var firstImage = images.Count;
                 switch (illust.Type)
                 {
                     case "illust":
@@ -95,6 +122,15 @@ public class PixivParser : HtmlParser, IHtmlParser
                         break;
                 }
 
+                if (images.Count > firstImage)
+                {
+                    pageIllusts++;
+                    if (UpdateContext?.IsKnown(GetItemKey(images[firstImage].ToString())) == true)
+                    {
+                        pageKnown++;
+                    }
+                }
+
                 var description = illust.Caption;
                 if (!string.IsNullOrWhiteSpace(description))
                 {
@@ -112,6 +148,14 @@ public class PixivParser : HtmlParser, IHtmlParser
                 break;
             }
 
+            // Illusts are newest first, so once a whole page was ripped before, the rest were too. A page with some
+            // new illusts doesn't stop, in case illusts were published out of order
+            if (newOnly && pageIllusts > 0 && pageKnown == pageIllusts)
+            {
+                Logger.Information("Reached illusts ripped before; stopping");
+                break;
+            }
+
             userIllusts = await client.UserIllusts(artistId, offset: page * illustsPerPage,
                 cancellationToken: cancellationToken);
             await Sleep(delay, cancellationToken);
@@ -119,4 +163,7 @@ public class PixivParser : HtmlParser, IHtmlParser
 
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);
     }
+
+    [GeneratedRegex(@"/img-original/img/.+/(\d+)_p(\d+)\.\w+$")]
+    private static partial Regex OriginalImageRegex();
 }

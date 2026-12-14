@@ -25,6 +25,10 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
     private const int HistoryPageSize = 100;
 
     private CancellationToken _cancellationToken;
+    /// <summary>Whether the REPL runs (now or after the command-line command), so the app doesn't exit on its own.</summary>
+    private bool _interactive;
+    /// <summary>Set by the Close queue completion action; the REPL exits after the current command.</summary>
+    private bool _closeRequested;
 
     public async Task Run(string[] args, CancellationToken cancellationToken = default)
     {
@@ -43,6 +47,7 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
         }
 
         var dropToRepl = args.Any(a => a is InteractiveFlagLong or InteractiveFlagShort);
+        _interactive = dropToRepl;
         var commandArgs = args.Where(a => a is not (InteractiveFlagLong or InteractiveFlagShort)).ToArray();
 
         if (commandArgs.Length > 0)
@@ -50,7 +55,7 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
             await ExecuteLine(root, knownCommands, commandArgs);
         }
 
-        if (dropToRepl)
+        if (dropToRepl && !_closeRequested)
         {
             await RunRepl(root, knownCommands);
         }
@@ -81,10 +86,18 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
 
     private async Task RunRepl(RootCommand root, IReadOnlySet<string> knownCommands)
     {
+        _interactive = true;
         while (true)
         {
             try
             {
+                if (_closeRequested)
+                {
+                    TuiOutput.Write("Exiting...");
+                    await SaveData(_cancellationToken);
+                    return;
+                }
+
                 TuiOutput.Write($"{Title}> ", newLine: false);
                 var userInput = Console.ReadLine();
                 if (string.IsNullOrEmpty(userInput))
@@ -152,6 +165,7 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
         root.Subcommands.Add(BuildRegenCommand());
         root.Subcommands.Add(BuildRetriesCommand());
         root.Subcommands.Add(BuildConcurrentCommand());
+        root.Subcommands.Add(BuildOnCompleteCommand());
         root.Subcommands.Add(BuildSaveCommand());
         root.Subcommands.Add(BuildSkipCommand());
         root.Subcommands.Add(BuildTailCommand());
@@ -458,13 +472,69 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
                 HandleRejectedUrls(rejected);
             }
 
-            if (await Rip(ct) == RipStopReason.OutOfDiskSpace)
+            switch (await Rip(ct))
             {
-                TuiOutput.Write("Ripping stopped: not enough disk space. The queue was kept; free up space and " +
-                                 "run rip again.", LogEventLevel.Error);
+                case RipStopReason.OutOfDiskSpace:
+                    TuiOutput.Write("Ripping stopped: not enough disk space. The queue was kept; free up space and " +
+                                    "run rip again.", LogEventLevel.Error);
+                    break;
+                case RipStopReason.QueueFinished:
+                    await OnQueueCompleted(ct);
+                    break;
             }
         });
         return cmd;
+    }
+
+    /// <summary>Carries out <see cref="QueueCompletionAction"/> after a countdown Ctrl+C cancels.</summary>
+    private async Task OnQueueCompleted(CancellationToken cancellationToken)
+    {
+        var action = QueueCompletionAction;
+        // Run without the REPL, the app exits once the command is done anyway
+        if (action == QueueCompletionAction.Nothing || (action == QueueCompletionAction.Close && !_interactive))
+        {
+            return;
+        }
+
+        var description = SystemPower.Describe(action);
+        TuiOutput.Write($"Queue finished. NicheImageRipper will {description} in " +
+                        $"{SystemPower.Countdown.TotalSeconds} s; press Ctrl+C to cancel.");
+        using var countdown = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        ConsoleCancelEventHandler cancel = (_, e) =>
+        {
+            e.Cancel = true;
+            countdown.Cancel();
+        };
+        Console.CancelKeyPress += cancel;
+        try
+        {
+            await Task.Delay(SystemPower.Countdown, countdown.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            TuiOutput.Write($"Cancelled: didn't {description}");
+            return;
+        }
+        finally
+        {
+            Console.CancelKeyPress -= cancel;
+        }
+
+        if (action == QueueCompletionAction.Close)
+        {
+            _closeRequested = true;
+            return;
+        }
+
+        try
+        {
+            await SaveData(cancellationToken);
+            SystemPower.Perform(action);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Logger.Error(e, "Couldn't {Action}", description);
+        }
     }
 
     private Command BuildRegenCommand()
@@ -517,6 +587,26 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
 
             MaxConcurrentRips = count.Value;
             TuiOutput.Write($"Concurrent rips set to {count} (takes effect the next time ripping starts)");
+        });
+        return cmd;
+    }
+
+    private static Command BuildOnCompleteCommand()
+    {
+        var actionArg = new Argument<QueueCompletionAction?>("action") { Arity = ArgumentArity.ZeroOrOne };
+        actionArg.Description = string.Join(", ", Enum.GetNames<QueueCompletionAction>());
+        var cmd = new Command("oncomplete", "Get or set what to do once ripping empties the queue") { actionArg };
+        cmd.SetAction(parseResult =>
+        {
+            var action = parseResult.GetValue(actionArg);
+            if (action is null)
+            {
+                TuiOutput.Write($"When the queue finishes: {QueueCompletionAction}");
+                return;
+            }
+
+            QueueCompletionAction = action.Value;
+            TuiOutput.Write($"When the queue finishes: {action}");
         });
         return cmd;
     }

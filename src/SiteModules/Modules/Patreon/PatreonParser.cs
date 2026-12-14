@@ -10,10 +10,27 @@ using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.Patreon;
 
-public class PatreonParser : HtmlParser, IHtmlParser
+public class PatreonParser : HtmlParser, IHtmlParser, IUpdatableHtmlParser
 {
     public static string ParserName => "patreon";
     public static string[] SupportedUrls { get; } = ["https://www.patreon.com/"];
+
+    // Posts are only added, so by default only pages with new posts are fetched. A full diff refetches every post to
+    // also catch older posts that became visible (e.g. a higher tier) or had media added
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    // The API lists posts newest first
+    public NewItemPlacement NewItemPlacement => NewItemPlacement.Start;
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    /// <summary>Item keys of the links the last parse returned, by URL.</summary>
+    private readonly Dictionary<string, string> _itemKeys = [];
+
+    /// <summary>Files are keyed by media id (<c>media:{id}</c>), as their URLs are signed and expire.</summary>
+    public string GetItemKey(FileLink link) => _itemKeys.GetValueOrDefault(link.Url, link.Url);
 
     public PatreonParser(WebDriver driver, Dictionary<string, string> requestHeaders,
                          FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, requestHeaders,
@@ -33,6 +50,8 @@ public class PatreonParser : HtmlParser, IHtmlParser
             throw new RipperException("No session found for " + ParserName);
         }
 
+        _itemKeys.Clear();
+        var newOnly = UpdateContext?.Strategy == GalleryUpdateStrategy.NewItemsOnly;
         var dirName = CurrentUrl.Split('/')[^1].Split('?')[0];
         var images = new List<StringFileLinkWrapper>();
         var seen = new HashSet<string>();
@@ -48,6 +67,8 @@ public class PatreonParser : HtmlParser, IHtmlParser
                               .FirstOrDefault() ?? dirName;
             }
 
+            var pageFiles = 0;
+            var pageKnown = 0;
             foreach (var file in page.GetFiles())
             {
                 if (!seen.Add(file.MediaId))
@@ -55,10 +76,29 @@ public class PatreonParser : HtmlParser, IHtmlParser
                     continue; // dedupe on media id, not URL
                 }
 
-                images.Add(FileLink.WithFilename(file.Url, file.FileName, FilenameScheme));
+                var key = GetItemKey(file.MediaId);
+                pageFiles++;
+                if (UpdateContext?.IsKnown(key) == true)
+                {
+                    pageKnown++;
+                }
+
+                var link = FileLink.WithFilename(file.Url, file.FileName, FilenameScheme);
+                _itemKeys.TryAdd(link.Url, key);
+                images.Add(link);
+            }
+
+            // Posts are newest first, so once a whole page's files were ripped before, the rest were too. A page with
+            // some new files doesn't stop, in case posts were published out of order
+            if (newOnly && pageFiles > 0 && pageKnown == pageFiles)
+            {
+                Logger.Information("Reached posts ripped before; stopping");
+                break;
             }
         }
 
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);
     }
+
+    public static string GetItemKey(string mediaId) => $"media:{mediaId}";
 }

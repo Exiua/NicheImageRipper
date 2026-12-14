@@ -14,3 +14,4 @@
 - Filenames: `<chapter>-<page>.<ext>` or `<volume>-<chapter>-<page>.<ext>` when a volume is set.
 - API returns newest first; chapter order is reversed so output is oldest first.
 - Does not set `RequiresNavigation => false`, so the browser still loads the page even though it is unused.
+- Updatable (`IUpdatableHtmlParser`): default `NewItemsOnly` only loads chapters not ripped before; `FullDiff` loads them all. Item keys are `chapter:<chapter id>/<pageIndex>` (see `Generic/ChapterItemKeys`). A chapter is skipped if any of its uploads (main id or `Others`) was ripped, so a newer upload isn't ripped as a second copy. @Home image URLs change on every request, so URLs can't be keys.

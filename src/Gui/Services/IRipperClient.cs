@@ -24,6 +24,12 @@ public interface IRipperClient : IAsyncInitialization, IDisposable
     /// </summary>
     public event Action<RipStopReason>? OnRipStopped;
 
+    /// <summary>
+    ///     Raised when ripping empties the queue, for the GUI to carry out the queue completion action. The thin client
+    ///     doesn't raise it: the backend carries the action out itself.
+    /// </summary>
+    public event Action? OnQueueCompleted;
+
     public bool Connected { get; }
 
     public Task<bool> Rip(CancellationToken cancellationToken = default);

@@ -12,3 +12,4 @@
 - If the `photoModel` JSON isn't present yet, the photo page is reloaded with a doubling delay (starting at 100 ms) with no retry cap.
 - Slow on large photostreams (one browser load per photo).
 - Dir name from the first `<h1>`.
+- Updatable (`IUpdatableHtmlParser`): default `NewItemsOnly` stops paging after a photostream page whose photos were all ripped before and only loads photo pages not ripped before; `FullDiff` loads them all. Item keys are `photo:<photo id>` (from the photo page URL, and from the `<id>_<secret>_<size>` image filename), falling back to the image URL. The photostream lists newest first, so new items are placed at the start.

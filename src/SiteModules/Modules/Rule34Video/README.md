@@ -14,3 +14,4 @@
 - Files are named `<video title>.mp4`.
 - Copies the browser's cookies into the `Cookie` request header for downloads.
 - `Rule34VideoLinkRule`: for `rule34video.com` download links, the filename comes from the `download_filename=` query parameter.
+- Updatable (`IUpdatableHtmlParser`): default `NewItemsOnly` skips loading video pages ripped before (listings are still paged in full); `FullDiff` loads them all again. Item keys are `video:<id>` from the video page URL, since download links carry a hash. New items are placed at the start (model/member pages list newest first).

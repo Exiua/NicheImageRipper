@@ -385,7 +385,7 @@
                         <ScrollViewer>
                             <StackPanel MaxWidth="640" HorizontalAlignment="Left">
                                 <TextBlock Classes="section" Text="Queue" />
-                                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
                                     <TextBlock Grid.Row="2" Grid.Column="0" Classes="label" Text="Re-rip already ripped URLs" />
                                     <ComboBox Grid.Row="2" Grid.Column="1" Classes="value" MinWidth="200"
                                               ItemsSource="{Binding ReRipBehaviors}" SelectedItem="{Binding ReRipBehavior}"
@@ -398,6 +398,10 @@
                                     <ToggleSwitch Grid.Row="0" Grid.Column="1" Classes="value" IsChecked="{Binding SaveUnfinishedUrls}" />
                                     <TextBlock Grid.Row="1" Grid.Column="0" Classes="label" Text="Load unfinished URLs" />
                                     <Button Grid.Row="1" Grid.Column="1" Classes="value" Command="{Binding LoadUnfinishedUrlsCommand}">Open…</Button>
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Classes="label" Text="When the queue finishes" />
+                                    <ComboBox Grid.Row="4" Grid.Column="1" Classes="value" MinWidth="200"
+                                              ItemsSource="{Binding QueueCompletionActions}" SelectedItem="{Binding QueueCompletionAction}"
+                                              ToolTip.Tip="What to do once every queued URL has ripped, after a 30 second countdown you can cancel. Not done if ripping stops early (an error or a full disk). Sleep may hibernate instead on Windows if hibernation is on" />
                                 </Grid>
                             </StackPanel>
                         </ScrollViewer>

@@ -13,3 +13,4 @@
 - Paginates via the `show-more` link, appending its query to the `/media` base URL.
 - Random 1-3.5 s delay between pages, multiplied by 10 every 10th page.
 - No anti-bot page detection yet (TODO in code).
+- Updatable (`IUpdatableHtmlParser`): default `NewItemsOnly` stops paging after a page whose (non-pinned, with-media) tweets were all ripped before; `FullDiff` pages through the whole timeline. Item keys are `post:<statusId>/<index>` from each item's `a.tweet-link` (falling back to the URL without one), as the proxied media URLs depend on the instance. New items are placed at the start (the timeline is newest first).

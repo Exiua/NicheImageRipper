@@ -13,13 +13,26 @@ using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.Youtube;
 
-public class YoutubeParser : HtmlParser, IHtmlParser, INormalizingHtmlParser
+public class YoutubeParser : HtmlParser, IHtmlParser, INormalizingHtmlParser, IUpdatableHtmlParser
 {
     public static string ParserName => "youtube";
     public static string[] SupportedUrls => ["https://www.youtube.com/"];
     protected override bool RequiresNavigation => false;
     public static IReadOnlyList<(string Pattern, UrlMatchKind Kind)> NormalizationPatterns { get; } =
         [("youtube.com", UrlMatchKind.Contains), ("youtu.be", UrlMatchKind.Contains)];
+
+    // Videos are only added to a channel, so only new ones are downloaded by default. A full diff also follows
+    // reordered playlists. Links are https://www.youtube.com/watch?v=<id>, which are stable, so they are the item keys.
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    // Channels list videos newest first; playlists in their own order, usually added at the end
+    public NewItemPlacement NewItemPlacement => _isPlaylist ? NewItemPlacement.End : NewItemPlacement.Start;
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    private bool _isPlaylist;
 
     public YoutubeParser(WebDriver driver, Dictionary<string, string> requestHeaders,
                          FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver,
@@ -48,6 +61,7 @@ public class YoutubeParser : HtmlParser, IHtmlParser, INormalizingHtmlParser
         }
 
         var url = GivenUrl.Split("/").Take(4).Join('/');
+        _isPlaylist = url.Contains("/playlist", StringComparison.OrdinalIgnoreCase);
 
         var metadataArgs = new SubprocessArgs("yt-dlp")
                           .WithArgs("--flat-playlist", "--dump-single-json", "--encoding", "utf-8", "--", url)

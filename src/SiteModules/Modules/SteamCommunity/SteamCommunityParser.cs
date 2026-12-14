@@ -13,12 +13,32 @@ using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.SteamCommunity;
 
-public class SteamCommunityParser : HtmlParser, IHtmlParser, INormalizingHtmlParser
+public class SteamCommunityParser : HtmlParser, IHtmlParser, INormalizingHtmlParser, IUpdatableHtmlParser
 {
     public static string ParserName => "steamcommunity";
     public static string[] SupportedUrls => ["https://steamcommunity.com/"];
     public static IReadOnlyList<(string Pattern, UrlMatchKind Kind)> NormalizationPatterns { get; } =
         [("steamcommunity.com", UrlMatchKind.Contains)];
+
+    // New workshop items are usually what matters, so only those are downloaded by default. A full diff also
+    // downloads items whose author updated them since (see GetItemVersion).
+    // Links are https://steamcommunity.com/<appId>|<fileId>, which are stable, so they are the item keys.
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    // A user's items are listed most recently updated first; a collection's in its own order
+    public NewItemPlacement NewItemPlacement => _isUserListing ? NewItemPlacement.Start : NewItemPlacement.End;
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    private bool _isUserListing;
+
+    /// <summary>Each item's last update time, by link URL.</summary>
+    private readonly Dictionary<string, string> _itemVersions = [];
+
+    /// <summary>The item's last update time, so a full diff downloads it again when its author updates it.</summary>
+    public string? GetItemVersion(FileLink link) => _itemVersions.GetValueOrDefault(link.Url);
 
     internal static SteamApiClientType SteamApiClient { get; } = new();
 
@@ -51,7 +71,9 @@ public class SteamCommunityParser : HtmlParser, IHtmlParser, INormalizingHtmlPar
         }
 
         await SteamApiClient.LoginAsync(username, password ?? "", cancellationToken);
-        if (CurrentUrl.Contains("/filedetails"))
+        _itemVersions.Clear();
+        _isUserListing = !CurrentUrl.Contains("/filedetails");
+        if (!_isUserListing)
         {
             return await ParseWorkshopItem(cancellationToken);
         }
@@ -109,8 +131,17 @@ public class SteamCommunityParser : HtmlParser, IHtmlParser, INormalizingHtmlPar
 
     private async Task<RipInfo> CreateRipInfo(IEnumerable<PublishedFileDetails> files, string dirName)
     {
-        var images = files.Select(file => FormatSteamWorkshopDownloadUrl(file.consumer_appid.ToString(),
-                                      file.publishedfileid.ToString()))
+        var images = files.Select(file =>
+                           {
+                               var url = FormatSteamWorkshopDownloadUrl(file.consumer_appid.ToString(),
+                                   file.publishedfileid.ToString());
+                               if (file.time_updated != 0)
+                               {
+                                   _itemVersions.TryAdd(url, file.time_updated.ToString());
+                               }
+
+                               return url;
+                           })
                           .Select(url =>
                                FileLink.WithDownloadResolvedFilename(url, FilenameScheme,
                                    linkInfo: SteamCommunityLinkInfo.SteamCommunity))

@@ -6,14 +6,26 @@ using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Enums;
 using NicheImageRipper.Sdk.Exceptions;
 using NicheImageRipper.Sdk.SiteParsing;
+using NicheImageRipper.SiteModules.Modules.Generic;
 using OpenQA.Selenium;
 using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.OmegaScans;
-public class OmegaScansParser : HtmlParser, IHtmlParser
+public class OmegaScansParser : HtmlParser, IHtmlParser, IUpdatableHtmlParser
 {
     public static string ParserName => "omegascans";
     public static string[] SupportedUrls => ["https://omegascans.org/"];
+
+    // Chapters are only added, so an update only loads the chapters not ripped yet. Paid chapters have no images,
+    // so they're loaded again on each update until they're free
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    private readonly ChapterItemKeys _itemKeys = new();
 
     /// <summary>Chapters requested per page of the chapter API.</summary>
     private const int ChaptersPerPage = 30;
@@ -60,7 +72,7 @@ public class OmegaScansParser : HtmlParser, IHtmlParser
         var seriesId = apiUrl.Split("series_id=")[1].Split("&")[0];
         Logger.Debug("Extracted series ID: {seriesId}", seriesId);
         using var client = RateLimitingHandler.CreateClient();
-        List<string> chapters = [];
+        List<(int Id, string Url)> chapters = [];
         var page = 1;
         while (true)
         {
@@ -81,7 +93,7 @@ public class OmegaScansParser : HtmlParser, IHtmlParser
                 break;
             }
 
-            chapters.AddRange(chapterResponse.Data.Select(chapter => $"https://omegascans.org/series/{chapter.Series.SeriesSlug}/{chapter.ChapterSlug}"));
+            chapters.AddRange(chapterResponse.Data.Select(chapter => (chapter.Id, $"https://omegascans.org/series/{chapter.Series.SeriesSlug}/{chapter.ChapterSlug}")));
             if (chapterResponse.Metadata.NextPageUrl is null || chapterResponse.Metadata.CurrentPage == chapterResponse.Metadata.LastPage)
             {
                 Logger.Information("Reached last page of chapters.");
@@ -91,8 +103,17 @@ public class OmegaScansParser : HtmlParser, IHtmlParser
 
         chapters.Reverse();
         var images = new List<StringFileLinkWrapper>();
-        foreach (var(i, chapter)in chapters.Enumerate())
+        var skip = ChapterItemKeys.GetChaptersToSkip(UpdateContext);
+        _itemKeys.Clear();
+        foreach (var(i, (chapterId, chapter))in chapters.Enumerate())
         {
+            var chapterKey = chapterId.ToString();
+            if (skip.Contains(chapterKey))
+            {
+                Logger.Debug("Skipping chapter {i} of {chapterCount}, already ripped", i + 1, chapterCount);
+                continue;
+            }
+
             Logger.Information("Parsing chapter {i} of {chapterCount}", i + 1, chapterCount);
             while (true)
             {
@@ -116,7 +137,8 @@ public class OmegaScansParser : HtmlParser, IHtmlParser
                 continue;
             }
 
-            var imgs = post.SelectNodesOrThrow(".//img[@src]").Select(img => img.GetNullableSrc() ?? img.GetAttributeValue("data-src"));
+            var imgs = post.SelectNodesOrThrow(".//img[@src]").Select(img => img.GetNullableSrc() ?? img.GetAttributeValue("data-src")).ToList();
+            _itemKeys.AddChapter(chapterKey, imgs);
             images.AddRange(imgs.ToStringFileLinks());
             await Sleep(UiSettleDelay, cancellationToken: cancellationToken);
         }
@@ -124,6 +146,9 @@ public class OmegaScansParser : HtmlParser, IHtmlParser
         // Files are numbered per chapter, so original will have the files overwrite each other
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme, nameReuse: true);
     }
+
+    /// <summary>Pages are keyed by chapter id and page index (see <see cref="ChapterItemKeys"/>).</summary>
+    public string GetItemKey(FileLink link) => _itemKeys.Get(link);
 
     public class GetChapterResponse
     {

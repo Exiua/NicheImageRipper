@@ -8,6 +8,7 @@ Common quirks:
 - If the first API request returns a non-success status, it is retried through FlareSolverr and the JSON array is sliced out of the returned HTML. Later pages have no fallback.
 - Credentials come from the site's configured login: username = user id/login, password = API key.
 - Per-page delay: 250ms (E621: 520ms).
+- Updatable (`IUpdatableHtmlParser`, on `BooruParser`, so every parser here including `AllBooruParser`): default `NewItemsOnly` stops paging after a page whose posts were all ripped before; `FullDiff` lists every post. Item keys are `<booru>:<postId>` (e.g. `danbooru:123`). Searches list newest first, so new items are placed at the start. Older posts that gain the searched tags after a rip sit behind the stopping point, so only `FullDiff` finds them. Tags with `order:`/`sort:` never stop early, as their results aren't newest first.
 
 ## Danbooru
 

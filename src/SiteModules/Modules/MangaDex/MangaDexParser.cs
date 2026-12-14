@@ -6,15 +6,26 @@ using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Enums;
 using NicheImageRipper.Sdk.Exceptions;
 using NicheImageRipper.Sdk.SiteParsing;
+using NicheImageRipper.SiteModules.Modules.Generic;
 using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.MangaDex;
 
-public partial class MangaDexParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlParser
+public partial class MangaDexParser : HtmlParser, IHtmlParser, ICustomSettingsHtmlParser, IUpdatableHtmlParser
 {
     public static string ParserName => "mangadex";
     public static Type CustomSettingsType => typeof(MangaDexConfig);
     public static string[] SupportedUrls => ["https://mangadex.org/"];
+
+    // Chapters are only added, so an update only loads the chapters not ripped yet
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    private readonly ChapterItemKeys _itemKeys = new();
 
     public MangaDexParser(WebDriver driver, Dictionary<string, string> requestHeaders,
                           FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, requestHeaders,
@@ -71,6 +82,8 @@ public partial class MangaDexParser : HtmlParser, IHtmlParser, ICustomSettingsHt
 
         var images = new List<StringFileLinkWrapper>();
         var mangaImages = new List<List<StringFileLinkWrapper>>();
+        var skip = ChapterItemKeys.GetChaptersToSkip(UpdateContext);
+        _itemKeys.Clear();
         var volumes = manga.Volumes;
         foreach (var (volumeLabel, volumeData)in volumes)
         {
@@ -83,6 +96,14 @@ public partial class MangaDexParser : HtmlParser, IHtmlParser, ICustomSettingsHt
                 for (var i = 0; i < chapterData.Others.Length; i++)
                 {
                     chapterIds[i + 1] = chapterData.Others[i];
+                }
+
+                // Any upload of the chapter ripped before counts, so a newer upload isn't ripped as another chapter
+                if (chapterIds.Any(id => skip.Contains(id.ToString())))
+                {
+                    Logger.Debug("Skipping Vol. {volumeLabel} Ch. {chapterLabel}, already ripped", volumeLabel,
+                        chapterLabel);
+                    continue;
                 }
 
                 var found = false;
@@ -132,10 +153,12 @@ public partial class MangaDexParser : HtmlParser, IHtmlParser, ICustomSettingsHt
                     var baseUrl = atHome.BaseUrl;
                     var hash = serverUrls.Hash;
                     var chapterImages = new List<StringFileLinkWrapper>();
+                    var pageUrls = new List<string>();
                     foreach (var (i, page)in serverUrls.Data.Enumerate())
                     {
                         var ext = Path.GetExtension(page);
                         var url = $"{baseUrl}/data/{hash}/{page}";
+                        pageUrls.Add(url);
                         var filename = volumeLabel == "none"
                             ? $"{chapterLabel}-{i + 1}{ext}"
                             : $"{volumeLabel}-{chapterLabel}-{i + 1}{ext}";
@@ -143,6 +166,7 @@ public partial class MangaDexParser : HtmlParser, IHtmlParser, ICustomSettingsHt
                         chapterImages.Add(fileLink);
                     }
 
+                    _itemKeys.AddChapter(chapterId.ToString(), pageUrls);
                     mangaImages.Add(chapterImages);
                     break;
                 }
@@ -163,6 +187,12 @@ public partial class MangaDexParser : HtmlParser, IHtmlParser, ICustomSettingsHt
 
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);
     }
+
+    /// <summary>
+    ///     Pages are keyed by chapter id and page index (see <see cref="ChapterItemKeys"/>), as MangaDex@Home image
+    ///     URLs change on every request.
+    /// </summary>
+    public string GetItemKey(FileLink link) => _itemKeys.Get(link);
 
     /// <summary>
     ///     Picks the folder name: the title in <paramref name="language"/>, then in English, then whatever title the

@@ -11,8 +11,33 @@ using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.Booru;
 
-public abstract partial class BooruParser : HtmlParser
+public abstract partial class BooruParser : HtmlParser, IUpdatableHtmlParser
 {
+    // Posts are only added, so by default paging stops at posts ripped before. A full diff lists every post to also
+    // catch older posts that were given the searched tags since the last rip
+    public static GalleryUpdateStrategy DefaultUpdateStrategy => GalleryUpdateStrategy.NewItemsOnly;
+
+    public static GalleryUpdateStrategy[] SupportedUpdateStrategies =>
+        [GalleryUpdateStrategy.NewItemsOnly, GalleryUpdateStrategy.FullDiff];
+
+    // Searches list posts newest first (unless an order: tag says otherwise)
+    public NewItemPlacement NewItemPlacement => NewItemPlacement.Start;
+    public GalleryUpdateContext? UpdateContext { get; set; }
+
+    /// <summary>
+    ///     Item keys of the links parsed, by URL. Not cleared between boorus, as <see cref="AllBooruParser"/> parses
+    ///     several into one rip; a URL always gets the same key.
+    /// </summary>
+    private readonly Dictionary<string, string> _itemKeys = [];
+
+    /// <summary>
+    ///     Posts are keyed by booru and post id (<c>{booru}:{id}</c>), so a post is the same item if its file moves,
+    ///     and paging can stop at posts ripped before. Links without a post id are their URL.
+    /// </summary>
+    public string GetItemKey(FileLink link) => _itemKeys.GetValueOrDefault(link.Url, link.Url);
+
+    public static string GetItemKey(Booru site, string postId) => $"{site.ToString().ToLowerInvariant()}:{postId}";
+
     protected BooruParser(WebDriver driver,  Dictionary<string, string> requestHeaders,
                           FilenameScheme filenameScheme = FilenameScheme.Original) : base(driver, 
         requestHeaders, filenameScheme)
@@ -101,17 +126,38 @@ public abstract partial class BooruParser : HtmlParser
         var data = json.AsArray();
         //Logger.Debug("Data: {@Data}", data);
         var images = new List<StringFileLinkWrapper>();
+        var stopAtKnown = UpdateContext?.Strategy == GalleryUpdateStrategy.NewItemsOnly && !HasCustomOrder(tags);
         var pid = startingPageIndex + 1;
         while (true)
         {
             // Extract URLs from the last page
             Logger.Debug("Parsing page {PageNumber}", pid);
-            var urls = data.Select(post => GetUrl(post!, jsonObjectNavigationToUrl))
-                           .OfType<string>()
-                           .ToStringFileLinks();
-            images.AddRange(urls);
+            var pageKeys = new List<string>();
+            foreach (var post in data)
+            {
+                if (post is null || GetUrl(post, jsonObjectNavigationToUrl) is not { } url)
+                {
+                    continue;
+                }
+
+                images.Add(url);
+                // Keyed by FileLink.Url, which RipInfo normalizes from the raw URL
+                var linkUrl = FileLink.WithDownloadResolvedFilename(url, FilenameScheme).Url;
+                var key = post["id"]?.ToString() is { Length: > 0 } postId ? GetItemKey(site, postId) : linkUrl;
+                _itemKeys.TryAdd(linkUrl, key);
+                pageKeys.Add(key);
+            }
+
             if (data.Count < limit)
             {
+                break;
+            }
+
+            // Newest first, so once a whole page was ripped before, the rest were too. Older posts tagged since the
+            // last rip are past this point, so only a full diff finds them
+            if (stopAtKnown && pageKeys.Count > 0 && pageKeys.All(UpdateContext!.IsKnown))
+            {
+                Logger.Information("Reached posts ripped before on {SiteName}; stopping", siteName);
                 break;
             }
 
@@ -139,6 +185,11 @@ public abstract partial class BooruParser : HtmlParser
 
         return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);
     }
+
+    /// <summary>Whether the tags sort results other than newest first (e.g. <c>order:score</c>, <c>sort:score</c>).</summary>
+    public static bool HasCustomOrder(string tags) =>
+        tags.Contains("order:", StringComparison.OrdinalIgnoreCase) ||
+        tags.Contains("sort:", StringComparison.OrdinalIgnoreCase);
 
     private static string? GetUrl(JsonNode json, string[] jsonNavigation)
     {
