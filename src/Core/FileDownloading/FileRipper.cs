@@ -265,7 +265,7 @@ public class FileRipper : IUrlRipper
         OnProgressChanged?.Invoke(0, 0); // Indeterminate progress at the start
 
         _failures.Clear();
-        GivenUrl = UrlUtility.NormalizeUrl(url);
+        GivenUrl = Core.NicheImageRipper.NormalizeUrl(url);
         (SiteName, SleepTime) = Core.Utility.UrlUtility.SiteCheck(GivenUrl, RequestHeaders);
         OmitDownloadReferer = Core.Utility.UrlUtility.OmitsDownloadReferer(GivenUrl);
         Logger.Debug("Site Name: {SiteName}", SiteName);

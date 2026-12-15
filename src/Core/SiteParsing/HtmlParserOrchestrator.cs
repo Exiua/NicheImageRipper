@@ -94,7 +94,7 @@ public class HtmlParserOrchestrator : IDisposable
     public async Task<RipInfo> ParseSite(string url, CancellationToken cancellationToken = default)
     {
         Logger.Debug("Parsing {Url}", url);
-        url = UrlUtility.NormalizeUrl(url);
+        url = Core.NicheImageRipper.NormalizeUrl(url);
         GivenUrl = url;
         (SiteName, SleepTime) = Utility.UrlUtility.SiteCheck(GivenUrl, RequestHeaders);
 
@@ -330,7 +330,7 @@ public class HtmlParserOrchestrator : IDisposable
                 Logger.Debug("\t- {Url}", url);
             }
             
-            CurrentUrl = UrlUtility.NormalizeUrl(givenUrl);
+            CurrentUrl = Core.NicheImageRipper.NormalizeUrl(givenUrl);
             SiteName = TestSiteCheck(CurrentUrl);
 
             Logger.Debug("Testing: {SiteName}Parser", SiteName);
