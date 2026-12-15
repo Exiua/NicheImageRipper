@@ -303,7 +303,8 @@
                                 <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
                                     <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="Theme" />
                                     <ListBox Grid.Row="0" Grid.Column="1" Classes="segmented value"
-                                             ItemsSource="{Binding ThemeOptions}" SelectedItem="{Binding SelectedTheme}">
+                                             ItemsSource="{Binding ThemeOptions}" SelectedItem="{Binding SelectedTheme}"
+                                             ToolTip.Tip="Light, dark, or follow your OS">
                                         <ListBox.ItemsPanel>
                                             <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                                         </ListBox.ItemsPanel>
@@ -341,13 +342,16 @@
                                     <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="Save location" />
                                     <TextBlock Grid.Row="0" Grid.Column="1" Classes="value" Text="{Binding SavePath}"
                                                TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SavePath}" />
-                                    <Button Grid.Row="0" Grid.Column="2" Classes="value" Margin="8,6,0,6" Click="SelectFolder">Browse</Button>
+                                    <Button Grid.Row="0" Grid.Column="2" Classes="value" Margin="8,6,0,6" Click="SelectFolder"
+                                            ToolTip.Tip="Folder each rip's download folder is created in">Browse</Button>
                                     <TextBlock Grid.Row="1" Grid.Column="0" Classes="label" Text="Filename scheme" />
                                     <ComboBox Grid.Row="1" Grid.Column="1" Classes="value" MinWidth="200"
-                                              ItemsSource="{Binding FilenameSchemes}" SelectedItem="{Binding FilenameScheme}" />
+                                              ItemsSource="{Binding FilenameSchemes}" SelectedItem="{Binding FilenameScheme}"
+                                              ToolTip.Tip="How downloaded files are named: Original keeps the site's filename, Hash uses an MD5 hash of the file's URL, Chronological numbers files in gallery order. Sites can override this under Sites" />
                                     <TextBlock Grid.Row="2" Grid.Column="0" Classes="label" Text="Unzip archives" />
                                     <ComboBox Grid.Row="2" Grid.Column="1" Classes="value" MinWidth="200"
-                                              ItemsSource="{Binding UnzipProtocols}" SelectedItem="{Binding UnzipProtocol}" />
+                                              ItemsSource="{Binding UnzipProtocols}" SelectedItem="{Binding UnzipProtocol}"
+                                              ToolTip.Tip="What to do with downloaded archives: None leaves them as they are, Extract unpacks them, ExtractDelete unpacks them and then deletes the archive" />
                                     <TextBlock Grid.Row="3" Grid.Column="0" Classes="label" Text="Max retries" />
                                     <TextBox Grid.Row="3" Grid.Column="1" Classes="value" Width="120" HorizontalAlignment="Left"
                                              x:Name="MaxRetriesTextBox" Text="{Binding MaxRetriesDisplay}"
@@ -359,20 +363,24 @@
                                              ToolTip.Tip="How many URLs rip at once (minimum 1). URLs of the same site never rip at the same time, and each rip runs its own browser. Takes effect the next time ripping starts" />
                                     <TextBlock Grid.Row="5" Grid.Column="0" Classes="label" Text="Retry delay (ms)" />
                                     <TextBox Grid.Row="5" Grid.Column="1" Classes="value" Width="120" HorizontalAlignment="Left"
-                                             x:Name="RetryDelayTextBox" Text="{Binding RetryDelayDisplay}" LostFocus="ValidateNumericValue" />
+                                             x:Name="RetryDelayTextBox" Text="{Binding RetryDelayDisplay}" LostFocus="ValidateNumericValue"
+                                             ToolTip.Tip="How long to wait between attempts after a failure, in milliseconds" />
                                     <TextBlock Grid.Row="6" Grid.Column="0" Classes="label" Text="Max backoff (s)" />
                                     <TextBox Grid.Row="6" Grid.Column="1" Classes="value" Width="120" HorizontalAlignment="Left"
                                              x:Name="MaxBackoffTextBox" Text="{Binding MaxBackoffDisplay}" LostFocus="ValidateNumericValue"
                                              ToolTip.Tip="Longest a site is slowed down after it says too many requests (HTTP 429); 0 turns backoff off. Sites can override this under Sites" />
                                     <TextBlock Grid.Row="7" Grid.Column="0" Classes="label" Text="Skip failed downloads" />
-                                    <ToggleSwitch Grid.Row="7" Grid.Column="1" Classes="value" IsChecked="{Binding SkipFailedDownloads}" />
+                                    <ToggleSwitch Grid.Row="7" Grid.Column="1" Classes="value" IsChecked="{Binding SkipFailedDownloads}"
+                                                  ToolTip.Tip="On: a file that still fails after every attempt is skipped and the rip carries on. Off: it fails the whole rip" />
                                     <TextBlock Grid.Row="8" Grid.Column="0" Classes="label" Text="Skip rules" />
                                     <TextBlock Grid.Row="8" Grid.Column="1" Classes="value"
                                                Text="{Binding SkipRuleCount, StringFormat='{}{0} rule(s)'}"
                                                ToolTip.Tip="Skip downloads that fail with matching HTTP errors (e.g. URL contains x and status is 403) instead of retrying them" />
-                                    <Button Grid.Row="8" Grid.Column="2" Classes="value" Margin="8,6,0,6" Command="{Binding EditSkipRulesCommand}">Edit…</Button>
+                                    <Button Grid.Row="8" Grid.Column="2" Classes="value" Margin="8,6,0,6" Command="{Binding EditSkipRulesCommand}"
+                                            ToolTip.Tip="Add, change, or remove skip rules">Edit…</Button>
                                     <TextBlock Grid.Row="9" Grid.Column="0" Classes="label" Text="Remove duplicate files" />
-                                    <ToggleSwitch Grid.Row="9" Grid.Column="1" Classes="value" IsChecked="{Binding RemoveDuplicates}" />
+                                    <ToggleSwitch Grid.Row="9" Grid.Column="1" Classes="value" IsChecked="{Binding RemoveDuplicates}"
+                                                  ToolTip.Tip="Delete each downloaded file whose content duplicates one already downloaded in the same rip. Sites can override this under Sites" />
                                     <TextBlock Grid.Row="10" Grid.Column="0" Classes="label" Text="Run post-process script" />
                                     <ToggleSwitch Grid.Row="10" Grid.Column="1" Classes="value" IsChecked="{Binding RunPostProcessScript}"
                                                   ToolTip.Tip="Runs each site's post-process script (set under Sites) after a rip completes" />
@@ -395,9 +403,11 @@
                                               ItemsSource="{Binding GalleryUpdateModes}" SelectedItem="{Binding GalleryUpdateMode}"
                                               ToolTip.Tip="Download only what changed since the last rip, or the whole gallery again. Sites can override this under Sites" />
                                     <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="Save unfinished URLs" />
-                                    <ToggleSwitch Grid.Row="0" Grid.Column="1" Classes="value" IsChecked="{Binding SaveUnfinishedUrls}" />
+                                    <ToggleSwitch Grid.Row="0" Grid.Column="1" Classes="value" IsChecked="{Binding SaveUnfinishedUrls}"
+                                                  ToolTip.Tip="Keep the queue saved to disk as it changes, so URLs not yet ripped can be picked up after closing or a crash" />
                                     <TextBlock Grid.Row="1" Grid.Column="0" Classes="label" Text="Load unfinished URLs" />
-                                    <Button Grid.Row="1" Grid.Column="1" Classes="value" Command="{Binding LoadUnfinishedUrlsCommand}">Open…</Button>
+                                    <Button Grid.Row="1" Grid.Column="1" Classes="value" Command="{Binding LoadUnfinishedUrlsCommand}"
+                                            ToolTip.Tip="Pick up a saved unfinished rip, or load URLs from a JSON file">Open…</Button>
                                     <TextBlock Grid.Row="4" Grid.Column="0" Classes="label" Text="When the queue finishes" />
                                     <ComboBox Grid.Row="4" Grid.Column="1" Classes="value" MinWidth="200"
                                               ItemsSource="{Binding QueueCompletionActions}" SelectedItem="{Binding QueueCompletionAction}"
@@ -414,15 +424,19 @@
                                 <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto">
                                     <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="User agent" />
                                     <TextBox Grid.Row="0" Grid.Column="1" Classes="value" MinWidth="380"
-                                             Text="{Binding UserAgent, UpdateSourceTrigger=LostFocus}" />
+                                             Text="{Binding UserAgent, UpdateSourceTrigger=LostFocus}"
+                                             ToolTip.Tip="User-Agent header sent with requests. Some sites block requests that don't look like a normal browser" />
                                     <TextBlock Grid.Row="1" Grid.Column="0" Classes="label" Text="FlareSolverr URI" />
                                     <TextBox Grid.Row="1" Grid.Column="1" Classes="value"
-                                             Text="{Binding FlareSolverrUri, UpdateSourceTrigger=LostFocus}" PlaceholderText="http://localhost:8191" />
+                                             Text="{Binding FlareSolverrUri, UpdateSourceTrigger=LostFocus}" PlaceholderText="http://localhost:8191"
+                                             ToolTip.Tip="Address of a FlareSolverr server, used to get past Cloudflare challenges on sites that need it. Blank if you don't run one" />
                                     <TextBlock Grid.Row="2" Grid.Column="0" Classes="label" Text="Close FlareSolverr session" />
-                                    <ToggleSwitch Grid.Row="2" Grid.Column="1" Classes="value" IsChecked="{Binding CloseFlareSolverrSession}" />
+                                    <ToggleSwitch Grid.Row="2" Grid.Column="1" Classes="value" IsChecked="{Binding CloseFlareSolverrSession}"
+                                                  ToolTip.Tip="Delete the FlareSolverr session when a rip finishes, instead of leaving it open on the server" />
                                     <TextBlock Grid.Row="3" Grid.Column="0" Classes="label" Text="CSWebDriver URI" />
                                     <TextBox Grid.Row="3" Grid.Column="1" Classes="value"
-                                             Text="{Binding CSWebDriverUri, UpdateSourceTrigger=LostFocus}" />
+                                             Text="{Binding CSWebDriverUri, UpdateSourceTrigger=LostFocus}"
+                                             ToolTip.Tip="Address of a CSWebDriver server, which some sites need to rip. Blank if you don't run one" />
                                 </Grid>
                             </StackPanel>
                         </ScrollViewer>
@@ -435,7 +449,8 @@
                                 <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="Site configs" />
                                 <TextBlock Grid.Row="0" Grid.Column="1" Classes="value"
                                            Text="{Binding SiteConfigCount, StringFormat='{}{0} site(s) configured'}" />
-                                <Button Grid.Row="0" Grid.Column="2" Classes="value" Margin="12,6,0,6" Command="{Binding EditSiteConfigsCommand}">Edit…</Button>
+                                <Button Grid.Row="0" Grid.Column="2" Classes="value" Margin="12,6,0,6" Command="{Binding EditSiteConfigsCommand}"
+                                        ToolTip.Tip="Edit logins, API keys, cookies, and overrides for individual sites">Edit…</Button>
                                 <TextBlock Grid.Row="1" Grid.Column="0" Classes="label" Text="Overrides for delegated sites" />
                                 <ComboBox Grid.Row="1" Grid.Column="1" Classes="value" MinWidth="200"
                                           ItemsSource="{Binding SubParserOverrideModes}" SelectedItem="{Binding SubParserOverrides}"
@@ -451,11 +466,14 @@
                             <TextBlock Classes="section" Text="Log tab" />
                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
                                 <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="Show timestamp and level" />
-                                <ToggleSwitch Grid.Row="0" Grid.Column="1" Classes="value" IsChecked="{Binding ShowLogTimestampAndLevel}" />
+                                <ToggleSwitch Grid.Row="0" Grid.Column="1" Classes="value" IsChecked="{Binding ShowLogTimestampAndLevel}"
+                                              ToolTip.Tip="Start each log line with its time and level" />
                                 <TextBlock Grid.Row="1" Grid.Column="0" Classes="label" Text="Show debug messages" />
-                                <ToggleSwitch Grid.Row="1" Grid.Column="1" Classes="value" IsChecked="{Binding ShowDebugLogs}" />
+                                <ToggleSwitch Grid.Row="1" Grid.Column="1" Classes="value" IsChecked="{Binding ShowDebugLogs}"
+                                              ToolTip.Tip="Also show debug-level lines, which are mostly useful when troubleshooting" />
                                 <TextBlock Grid.Row="2" Grid.Column="0" Classes="label" Text="Wrap long lines" />
-                                <ToggleSwitch Grid.Row="2" Grid.Column="1" Classes="value" IsChecked="{Binding WrapLogLines}" />
+                                <ToggleSwitch Grid.Row="2" Grid.Column="1" Classes="value" IsChecked="{Binding WrapLogLines}"
+                                              ToolTip.Tip="Wrap lines wider than the log tab instead of scrolling sideways" />
                             </Grid>
                             <TextBlock Classes="hint" Margin="0,8,0,0" Text="Only affects the log tab. The log file always has full detail." />
                         </StackPanel>
@@ -466,9 +484,11 @@
                             <TextBlock Classes="section" Text="Maintenance" />
                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
                                 <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="Clear cache" />
-                                <Button Grid.Row="0" Grid.Column="1" Classes="value" Command="{Binding ClearCacheCommand}">Clear</Button>
+                                <Button Grid.Row="0" Grid.Column="1" Classes="value" Command="{Binding ClearCacheCommand}"
+                                        ToolTip.Tip="Delete cached data: saved progress of unfinished rips and data sites have cached">Clear</Button>
                                 <TextBlock Grid.Row="1" Grid.Column="0" Classes="label" Text="Check for updates" />
-                                <Button Grid.Row="1" Grid.Column="1" Classes="value" Command="{Binding CheckForUpdatesCommand}">Check</Button>
+                                <Button Grid.Row="1" Grid.Column="1" Classes="value" Command="{Binding CheckForUpdatesCommand}"
+                                        ToolTip.Tip="Check whether a newer version is available">Check</Button>
                             </Grid>
                         </StackPanel>
                     </TabItem>

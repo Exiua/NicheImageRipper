@@ -112,8 +112,8 @@
                                  FilterMode="ContainsOrdinal"
                                  PlaceholderText="Site name (e.g. pixiv)" />
                 <StackPanel Orientation="Horizontal" Spacing="5">
-                    <Button Command="{Binding AddSiteCommand}">Add</Button>
-                    <Button Command="{Binding RemoveSiteCommand}">Remove</Button>
+                    <Button Command="{Binding AddSiteCommand}" ToolTip.Tip="Add a config for the site named above">Add</Button>
+                    <Button Command="{Binding RemoveSiteCommand}" ToolTip.Tip="Delete the selected site's config">Remove</Button>
                 </StackPanel>
             </StackPanel>
             <ListBox ItemsSource="{Binding Sites}" SelectedItem="{Binding SelectedSite}"
@@ -137,7 +137,8 @@
                 <TextBlock IsVisible="{Binding !IsKnownSite}" Foreground="Orange" TextWrapping="Wrap"
                            Text="No loaded site module uses this name, so this config will be ignored." />
 
-                <CheckBox IsChecked="{Binding HasLogin}">Login</CheckBox>
+                <CheckBox IsChecked="{Binding HasLogin}"
+                          ToolTip.Tip="Sign in to this site with these credentials, for sites that need an account">Login</CheckBox>
                 <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" IsEnabled="{Binding HasLogin}"
                       Margin="25,0,0,0">
                     <TextBlock Grid.Row="0" Grid.Column="0" Text="Username:" VerticalAlignment="Center" Margin="0,0,10,5" />
@@ -149,19 +150,22 @@
                 </Grid>
 
                 <TextBlock Text="API Key / Token:" />
-                <TextBox Text="{Binding Key}" />
+                <TextBox Text="{Binding Key}" ToolTip.Tip="API key or token for sites whose API needs one" />
 
                 <TextBlock Text="Cookies (one per line):" />
                 <TextBox Text="{Binding CookiesText}" AcceptsReturn="True" TextWrapping="NoWrap"
-                         MinHeight="60" MaxHeight="150" />
+                         MinHeight="60" MaxHeight="150"
+                         ToolTip.Tip="Cookies sent with this site's requests, e.g. to reach content that needs a signed-in session" />
 
-                <CheckBox IsChecked="{Binding HasOverrides}">Override Settings</CheckBox>
+                <CheckBox IsChecked="{Binding HasOverrides}"
+                          ToolTip.Tip="Use the settings below for this site instead of the ones in Settings">Override Settings</CheckBox>
                 <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" IsEnabled="{Binding HasOverrides}"
                       Margin="25,0,0,0">
                     <TextBlock Grid.Row="0" Grid.Column="0" Text="Filename scheme:" VerticalAlignment="Center" Margin="0,0,10,5" />
                     <ComboBox Grid.Row="0" Grid.Column="1" Margin="0,0,0,5"
                               ItemsSource="{Binding FilenameSchemes}"
-                              SelectedItem="{Binding OverrideFilenameScheme}" />
+                              SelectedItem="{Binding OverrideFilenameScheme}"
+                              ToolTip.Tip="How files from this site are named: Original keeps the site's filename, Hash uses an MD5 hash of the file's URL, Chronological numbers files in gallery order" />
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Gallery updates:" VerticalAlignment="Center" Margin="0,0,10,0" />
                     <ComboBox Grid.Row="1" Grid.Column="1"
                               ItemsSource="{Binding GalleryUpdateModeOptions}"
@@ -196,7 +200,7 @@
                     <ComboBox Grid.Row="5" Grid.Column="1" Margin="0,5,0,0"
                               ItemsSource="{Binding ToggleOverrideOptions}"
                               SelectedItem="{Binding OverrideRemoveDuplicates}"
-                              ToolTip.Tip="Delete downloaded files whose content duplicates another file in the same rip" />
+                              ToolTip.Tip="Delete each downloaded file whose content duplicates one already downloaded in the same rip" />
                     <TextBlock Grid.Row="6" Grid.Column="0" Text="Run post-process script:" VerticalAlignment="Center"
                                Margin="0,5,10,0" />
                     <ComboBox Grid.Row="6" Grid.Column="1" Margin="0,5,0,0"
@@ -208,7 +212,8 @@
                 <TextBlock Text="Post-Process Script:" />
                 <Grid ColumnDefinitions="*,Auto">
                     <TextBox Grid.Column="0" Text="{Binding PostProcessScript}" PlaceholderText="Path to script run after a rip completes" />
-                    <Button Grid.Column="1" Margin="5,0,0,0" Click="BrowsePostProcessScript">Browse</Button>
+                    <Button Grid.Column="1" Margin="5,0,0,0" Click="BrowsePostProcessScript"
+                            ToolTip.Tip="Pick the script to run after a rip from this site completes">Browse</Button>
                 </Grid>
                 <TextBlock Foreground="Gray" FontSize="12" TextWrapping="Wrap"
                            Text="Only runs when 'Run Post-Process Script' is enabled in Settings, or overridden on above." />
@@ -216,7 +221,8 @@
                 <Grid ColumnDefinitions="*,Auto" Margin="0,5,0,0">
                     <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="{Binding CustomHeader}" />
                     <Button Grid.Column="1" IsVisible="{Binding HasSettingsSchema}"
-                            Command="{Binding ToggleCustomJsonCommand}" Content="{Binding CustomModeButtonText}" />
+                            Command="{Binding ToggleCustomJsonCommand}" Content="{Binding CustomModeButtonText}"
+                            ToolTip.Tip="Switch between the form and editing the site-specific settings as raw JSON" />
                 </Grid>
                 <ContentControl Content="{Binding SettingsForm}" IsVisible="{Binding ShowSettingsForm}"
                                 Margin="25,0,0,0" />

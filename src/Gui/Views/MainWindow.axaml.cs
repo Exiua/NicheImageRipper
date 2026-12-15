@@ -266,7 +266,8 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
         _renderedLogVersion = version;
         var text = source.GetText();
         LogTextBox.Text = text;
-        LogTextBox.CaretIndex = text.Length;
+        // Start of the last line, so it scrolls to the bottom without scrolling right to the end of a long line
+        LogTextBox.CaretIndex = text.LastIndexOf('\n', Math.Max(text.Length - 2, 0)) + 1;
     }
 
     private async void SelectFolder(object? sender, RoutedEventArgs routedEventArgs)
