@@ -155,28 +155,119 @@ public sealed class RipSchedulerTest : IDisposable
     }
 
     [Fact]
-    public async Task FailureStopsNewRipsButLetsRunningOnesFinish()
+    public async Task FailedRipKeepsItsWorkerWhileTheOthersCarryOn()
     {
         _config.MaxConcurrentRips = 2;
-        Queue("https://a.test/1", "https://b.test/1", "https://c.test/1");
+        Queue("https://a.test/1", "https://a.test/2", "https://b.test/1", "https://c.test/1");
 
         var rip = _ripper.Rip();
         await _harness.Started("https://a.test/1");
         await _harness.Started("https://b.test/1");
 
         _harness.Fail("https://a.test/1", new InvalidOperationException("a failed"));
+        await WaitUntil(() => _ripper.GetActiveRips().Any(r => r.Failed));
+        var failed = Assert.Single(_ripper.GetActiveRips(), r => r.Url == "https://a.test/1");
+        Assert.True(failed.Failed);
+        Assert.Equal("a failed", failed.Error);
+        Assert.True(_ripper.GetCurrentRipFiles("https://a.test/1").Stopped);
+
+        // The failed worker keeps its slot, so with both slots taken nothing new starts yet
         await Task.Delay(SettleTime);
         Assert.False(_harness.HasStarted("https://c.test/1"));
+
+        // The other worker goes on to the next URL, but not to one of the failed rip's site
+        _harness.Finish("https://b.test/1");
+        await _harness.Started("https://c.test/1");
+        await Task.Delay(SettleTime);
+        Assert.False(_harness.HasStarted("https://a.test/2"));
         Assert.False(rip.IsCompleted);
 
-        _harness.Finish("https://b.test/1");
+        // Once nothing else is ripping, ripping stops and the failure is rethrown
+        _harness.Finish("https://c.test/1");
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => rip.WaitAsync(Timeout));
         Assert.Equal("a failed", error.Message);
-        Assert.False(_harness.HasStarted("https://c.test/1"));
-
-        // The failed URL and the one that never started stay queued for the next rip
-        Assert.Equal(["https://a.test/1", "https://c.test/1"], _ripper.GetUrlQueueSnapshot());
+        Assert.Empty(_ripper.GetActiveRips());
+        Assert.False(_ripper.RestartRip("https://a.test/1"));
+        Assert.Equal(["https://a.test/1", "https://a.test/2"], _ripper.GetUrlQueueSnapshot());
         Assert.False(_ripper.IsRipping);
+    }
+
+    [Fact]
+    public async Task RestartedRipResumesOnTheSameWorkerAndRipper()
+    {
+        _config.MaxConcurrentRips = 2;
+        Queue("https://a.test/1", "https://b.test/1");
+
+        var rip = _ripper.Rip();
+        await _harness.Started("https://a.test/1");
+        await _harness.Started("https://b.test/1");
+        var worker = _ripper.GetActiveRips().Single(r => r.Url == "https://a.test/1").Worker;
+        var ripper = _harness.RipperOf("https://a.test/1");
+
+        _harness.Fail("https://a.test/1", new InvalidOperationException("a failed"));
+        await WaitUntil(() => _ripper.GetActiveRips().Any(r => r.Failed));
+        Assert.False(_ripper.RestartRip("https://b.test/1")); // Hasn't failed
+        Assert.True(_ripper.RestartRip("https://a.test/1"));
+
+        await _harness.Started("https://a.test/1", times: 2);
+        Assert.Same(ripper, _harness.RipperOf("https://a.test/1"));
+        var restarted = _ripper.GetActiveRips().Single(r => r.Url == "https://a.test/1");
+        Assert.Equal(worker, restarted.Worker);
+        Assert.False(restarted.Failed);
+        Assert.Null(restarted.Error);
+
+        _harness.Finish("https://a.test/1");
+        _harness.Finish("https://b.test/1");
+        Assert.Equal(RipStopReason.QueueFinished, await rip.WaitAsync(Timeout));
+        Assert.Empty(_ripper.GetUrlQueueSnapshot());
+    }
+
+    [Fact]
+    public async Task RestartFailedRipsRestartsEveryOne()
+    {
+        _config.MaxConcurrentRips = 3;
+        Queue("https://a.test/1", "https://b.test/1", "https://c.test/1");
+
+        var rip = _ripper.Rip();
+        await _harness.Started("https://a.test/1");
+        await _harness.Started("https://b.test/1");
+        await _harness.Started("https://c.test/1");
+
+        _harness.Fail("https://a.test/1", new InvalidOperationException("a failed"));
+        _harness.Fail("https://b.test/1", new InvalidOperationException("b failed"));
+        await WaitUntil(() => _ripper.GetActiveRips().Count(r => r.Failed) == 2);
+        Assert.Equal(2, _ripper.RestartFailedRips());
+        Assert.Equal(0, _ripper.RestartFailedRips());
+
+        await _harness.Started("https://a.test/1", times: 2);
+        await _harness.Started("https://b.test/1", times: 2);
+        _harness.Finish("https://a.test/1");
+        _harness.Finish("https://b.test/1");
+        _harness.Finish("https://c.test/1");
+        Assert.Equal(RipStopReason.QueueFinished, await rip.WaitAsync(Timeout));
+    }
+
+    [Fact]
+    public async Task DequeuingAFailedUrlFreesItsWorker()
+    {
+        _config.MaxConcurrentRips = 2;
+        Queue("https://a.test/1", "https://a.test/2", "https://b.test/1");
+
+        var rip = _ripper.Rip();
+        await _harness.Started("https://a.test/1");
+        await _harness.Started("https://b.test/1");
+
+        _harness.Fail("https://a.test/1", new InvalidOperationException("a failed"));
+        await WaitUntil(() => _ripper.GetActiveRips().Any(r => r.Failed));
+        _ripper.DequeueUrls(["https://a.test/1"]);
+
+        // Its site is free again
+        await _harness.Started("https://a.test/2");
+        Assert.DoesNotContain("https://a.test/1", _ripper.ActiveUrls);
+
+        _harness.Finish("https://a.test/2");
+        _harness.Finish("https://b.test/1");
+        Assert.Equal(RipStopReason.QueueFinished, await rip.WaitAsync(Timeout));
     }
 
     [Fact]
@@ -277,6 +368,15 @@ public sealed class RipSchedulerTest : IDisposable
         await rip.WaitAsync(Timeout);
     }
 
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        using var timeout = new CancellationTokenSource(Timeout);
+        while (!condition())
+        {
+            await Task.Delay(10, timeout.Token);
+        }
+    }
+
     private static IOException DiskFull() =>
         new("There is not enough space on the disk.",
             OperatingSystem.IsWindows() ? unchecked((int)0x80070070) : 28);
@@ -285,6 +385,7 @@ public sealed class RipSchedulerTest : IDisposable
     private sealed class RipHarness
     {
         private readonly ConcurrentDictionary<string, TaskCompletionSource> _started = new();
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> _restarted = new();
         private readonly ConcurrentDictionary<string, TaskCompletionSource> _gates = new();
         private readonly ConcurrentDictionary<string, FakeRipper> _rippers = new();
         private readonly ConcurrentQueue<string> _startOrder = new();
@@ -296,7 +397,9 @@ public sealed class RipSchedulerTest : IDisposable
 
         public void Created() => Interlocked.Increment(ref _rippersCreated);
 
-        public Task Started(string url) => Signal(_started, url).Task.WaitAsync(Timeout);
+        /// <summary>Waits for the rip of <paramref name="url"/> to start, or with 2 <paramref name="times"/> to restart.</summary>
+        public Task Started(string url, int times = 1) =>
+            Signal(times == 1 ? _started : _restarted, url).Task.WaitAsync(Timeout);
         public bool HasStarted(string url) => Signal(_started, url).Task.IsCompleted;
         public bool WasCancelled(string url) => _cancelled.ContainsKey(url);
         public FakeRipper RipperOf(string url) => _rippers[url];
@@ -317,10 +420,16 @@ public sealed class RipSchedulerTest : IDisposable
             _log.Logger.Information("Ripping {Url}", url);
             _rippers[url] = ripper;
             _startOrder.Enqueue(url);
-            Signal(_started, url).TrySetResult();
+            // A restart waits on a new gate, since the old one already failed
+            var gate = _gates.AddOrUpdate(url, _ => NewSignal(), (_, old) => old.Task.IsCompleted ? NewSignal() : old);
+            if (!Signal(_started, url).TrySetResult())
+            {
+                Signal(_restarted, url).TrySetResult();
+            }
+
             try
             {
-                await Signal(_gates, url).Task.WaitAsync(cancellationToken);
+                await gate.Task.WaitAsync(cancellationToken);
             }
             catch (OperationCanceledException)
             {
@@ -331,7 +440,9 @@ public sealed class RipSchedulerTest : IDisposable
 
         private static TaskCompletionSource Signal(ConcurrentDictionary<string, TaskCompletionSource> signals,
                                                    string url) =>
-            signals.GetOrAdd(url, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            signals.GetOrAdd(url, _ => NewSignal());
+
+        private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private sealed class FakeRipper : IUrlRipper

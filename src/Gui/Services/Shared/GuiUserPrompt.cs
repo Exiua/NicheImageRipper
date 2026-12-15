@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -57,7 +58,7 @@ public sealed class GuiUserPrompt : IUserPrompt
             };
 
             await using var registration = cancellationToken.Register(() => Dispatcher.UIThread.Post(dialog.Close));
-            var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+            var owner = PromptOwner.Get();
             if (owner is not null)
             {
                 await dialog.ShowDialog<ConfirmationViewModel?>(owner);
@@ -99,7 +100,7 @@ internal sealed class GuiQrCodePrompt : IQrCodePrompt
                     _closed.Cancel();
                 }
             };
-            var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+            var owner = PromptOwner.Get();
             if (owner is not null)
             {
                 _window.Show(owner);
@@ -125,5 +126,18 @@ internal sealed class GuiQrCodePrompt : IQrCodePrompt
             _disposed = true;
             _window?.Close();
         });
+    }
+}
+
+internal static class PromptOwner
+{
+    /// <summary>
+    ///     The window prompts open over: the active one (e.g. a modal dialog the prompt came from), else the main
+    ///     window, so they aren't shown behind a modal dialog.
+    /// </summary>
+    public static Window? Get()
+    {
+        var lifetime = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
+        return lifetime?.Windows.LastOrDefault(w => w.IsActive) ?? lifetime?.MainWindow;
     }
 }

@@ -45,6 +45,8 @@ internal static partial class TelegramClientProvider
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Interlocked.Exchange(ref _client, null)?.Dispose();
     }
 
+    private static string SessionPath => Path.Combine(AppData.EnsureDirectory("Telegram"), "WTelegram.session");
+
     /// <summary>The logged-in client, created (and logged in, asking the user for the login code if needed) on first use.</summary>
     public static async Task<WTelegram.Client> GetClientAsync(CancellationToken cancellationToken = default)
     {
@@ -56,70 +58,150 @@ internal static partial class TelegramClientProvider
         await ClientLock.WaitAsync(cancellationToken);
         try
         {
-            if (_client is not null)
-            {
-                return _client;
-            }
-
-            var settings = SiteSettings.Read<TelegramSettings>(TelegramParser.ParserName);
-            if (settings.ApiId.IsNullOrWhiteSpace() || settings.ApiHash.IsNullOrWhiteSpace())
-            {
-                throw new ApiKeyRequired(TelegramParser.ParserName);
-            }
-
-            var (phone, password) = Sdk.Configuration.Config.Instance.GetSiteConfig(TelegramParser.ParserName)?.Login
-                                                                     .Deconstruct() ?? (null, null);
-            var useQrCode = settings.LoginMethod == TelegramLoginMethod.QrCode;
-            if (!useQrCode && phone.IsNullOrWhiteSpace())
-            {
-                throw new RipperCredentialException(
-                    "Telegram needs an account: set the telegram site config's login to your phone number, or " +
-                    "switch its login method to QR code");
-            }
-
-            var sessionPath = Path.Combine(AppData.EnsureDirectory("Telegram"), "WTelegram.session");
-            var client = new WTelegram.Client(what => what switch
-            {
-                "api_id" => settings.ApiId.Trim(),
-                "api_hash" => settings.ApiHash.Trim(),
-                "session_pathname" => sessionPath,
-                // Resuming a QR code login: keep whichever account the saved session is for (-1 = any)
-                "user_id" when useQrCode => "-1",
-                // Only asked for here by QR code login, after the scan, for accounts with two-step verification. The
-                // client asks from a worker thread, so blocking on the prompt doesn't hold up anything else.
-                "password" => password.IsNullOrWhiteSpace()
-                    ? AskAsync(PasswordMessage, true, cancellationToken).GetAwaiter().GetResult()
-                    : password!,
-                _ => null!,
-            })
-            {
-                FloodRetryThreshold = FloodRetryThresholdSeconds,
-            };
-
-            try
-            {
-                if (useQrCode)
-                {
-                    await LoginWithQrCodeAsync(client, cancellationToken);
-                }
-                else
-                {
-                    await LoginAsync(client, phone!.Trim(), password, cancellationToken);
-                }
-            }
-            catch
-            {
-                client.Dispose();
-                throw;
-            }
-
-            _client = client;
-            return client;
+            return _client ??= await CreateClientAsync(
+                Sdk.Configuration.Config.Instance.GetSiteConfig(TelegramParser.ParserName), cancellationToken);
         }
         finally
         {
             ClientLock.Release();
         }
+    }
+
+    /// <summary>
+    ///     A short description of the login, without connecting: who the client is logged in as, or whether a saved
+    ///     session will be resumed by the next rip.
+    /// </summary>
+    public static string GetLoginStatus()
+    {
+        if (_client is { User: { } user })
+        {
+            return $"Logged in as {Describe(user)}";
+        }
+
+        return File.Exists(SessionPath)
+            ? "Saved session found; it's resumed by the next rip or login (log out first to switch accounts)"
+            : "Not logged in";
+    }
+
+    /// <summary>
+    ///     Logs in again with <paramref name="config"/> (which may not be saved yet), replacing the current client. A
+    ///     saved session that still works is resumed rather than asking again. Rips using the old client fail.
+    /// </summary>
+    public static async Task<string> LoginAsync(SiteConfig config, CancellationToken cancellationToken = default)
+    {
+        await ClientLock.WaitAsync(cancellationToken);
+        try
+        {
+            ResetClient();
+            _client = await CreateClientAsync(config, cancellationToken);
+            return GetLoginStatus();
+        }
+        finally
+        {
+            ClientLock.Release();
+        }
+    }
+
+    /// <summary>
+    ///     Logs the session out on Telegram's side if it's connected (it otherwise stays listed under Settings >
+    ///     Devices until removed there), then deletes it, so the next rip logs in from scratch.
+    /// </summary>
+    public static async Task<string> LogoutAsync(CancellationToken cancellationToken = default)
+    {
+        await ClientLock.WaitAsync(cancellationToken);
+        try
+        {
+            if (_client is { User: not null } client)
+            {
+                try
+                {
+                    await client.Auth_LogOut();
+                }
+                catch (Exception e) when (e is RpcException or IOException)
+                {
+                    Logger.Warning(e, "Couldn't log the Telegram session out; deleting it anyway");
+                }
+            }
+
+            ResetClient();
+            File.Delete(SessionPath);
+            Logger.Information("Logged out of Telegram");
+            return GetLoginStatus();
+        }
+        finally
+        {
+            ClientLock.Release();
+        }
+    }
+
+    /// <summary>Drops the client and everything cached through it. Callers hold <see cref="ClientLock"/>.</summary>
+    private static void ResetClient()
+    {
+        Interlocked.Exchange(ref _client, null)?.Dispose();
+        _chats = null;
+        ChatsByUsername.Clear();
+    }
+
+    private static string Describe(User user)
+    {
+        var name = $"{user.first_name} {user.last_name}".Trim();
+        return user.MainUsername is { } username ? $"{name} (@{username})".Trim() : name;
+    }
+
+    private static async Task<WTelegram.Client> CreateClientAsync(SiteConfig? config,
+                                                                   CancellationToken cancellationToken)
+    {
+        var settings = SiteSettings.Read<TelegramSettings>(config?.Custom);
+        if (settings.ApiId.IsNullOrWhiteSpace() || settings.ApiHash.IsNullOrWhiteSpace())
+        {
+            throw new ApiKeyRequired(TelegramParser.ParserName);
+        }
+
+        var (phone, password) = config?.Login.Deconstruct() ?? (null, null);
+        var useQrCode = settings.LoginMethod == TelegramLoginMethod.QrCode;
+        if (!useQrCode && phone.IsNullOrWhiteSpace())
+        {
+            throw new RipperCredentialException(
+                "Telegram needs an account: set the telegram site config's login to your phone number, or " +
+                "switch its login method to QR code");
+        }
+
+        var client = new WTelegram.Client(what => what switch
+        {
+            "api_id" => settings.ApiId.Trim(),
+            "api_hash" => settings.ApiHash.Trim(),
+            "session_pathname" => SessionPath,
+            // Resuming a QR code login: keep whichever account the saved session is for (-1 = any)
+            "user_id" when useQrCode => "-1",
+            // Only asked for here by QR code login, after the scan, for accounts with two-step verification. The
+            // client asks from a worker thread, so blocking on the prompt doesn't hold up anything else.
+            "password" => password.IsNullOrWhiteSpace()
+                ? AskAsync(PasswordMessage, true, cancellationToken).GetAwaiter().GetResult()
+                : password!,
+            _ => null!,
+        })
+        {
+            FloodRetryThreshold = FloodRetryThresholdSeconds,
+        };
+
+        try
+        {
+            if (useQrCode)
+            {
+                await LoginWithQrCodeAsync(client, cancellationToken);
+            }
+            else
+            {
+                await LoginAsync(client, phone!.Trim(), password, cancellationToken);
+            }
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+
+        return client;
     }
 
     /// <summary>The channel or group a link points to. Chats by id or title must be ones the account is in.</summary>

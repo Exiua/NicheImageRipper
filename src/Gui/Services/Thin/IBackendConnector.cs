@@ -45,6 +45,7 @@ public interface IBackendConnector : IAsyncInitialization
     public Task<bool> PauseAsync(CancellationToken cancellationToken = default);
     public Task<bool> ResumeAsync(CancellationToken cancellationToken = default);
     public Task<bool> SkipCurrentFileAsync(string? url = null, CancellationToken cancellationToken = default);
+    public Task<bool> RestartRipAsync(string url, CancellationToken cancellationToken = default);
     public Task<bool> GetPausedStateAsync(CancellationToken cancellationToken = default);
     public Task<bool> GetIsRippingStateAsync(CancellationToken cancellationToken = default);
 

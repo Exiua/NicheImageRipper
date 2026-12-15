@@ -189,6 +189,11 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
         return SendAsync<bool>(HttpMethod.Post, WithUrl("api/state/skip-file", url), cancellationToken);
     }
 
+    public Task<bool> RestartRipAsync(string url, CancellationToken cancellationToken = default)
+    {
+        return SendAsync<bool>(HttpMethod.Post, WithUrl("api/state/restart", url), cancellationToken);
+    }
+
     public Task<bool> GetPausedStateAsync(CancellationToken cancellationToken = default)
     {
         return SendAsync<bool>(HttpMethod.Get, "api/state/paused", cancellationToken);

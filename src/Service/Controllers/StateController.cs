@@ -47,6 +47,15 @@ public class StateController(ILogger<StateController> logger, INicheImageRipperS
         return Ok(await nicheImageRipperSingleton.SkipCurrentFile(url, CancellationToken.None));
     }
 
+    /// <summary>Starts a failed rip again where it stopped, while the other rips are still going.</summary>
+    /// <returns>False if no rip of <paramref name="url"/> is waiting for a restart.</returns>
+    [HttpPost("restart")]
+    public ActionResult<bool> RestartRip([FromQuery] string url)
+    {
+        logger.LogInformation("Restarting {Url}", url);
+        return Ok(nicheImageRipperSingleton.RestartRip(url));
+    }
+
     [HttpGet("paused")]
     public ActionResult<bool> GetPausedState()
     {

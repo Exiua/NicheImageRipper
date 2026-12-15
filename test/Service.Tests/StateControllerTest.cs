@@ -50,9 +50,28 @@ public class StateControllerTest
         Assert.Equal(url, _ripper.SkippedIn);
     }
 
+    [Theory]
+    [InlineData("https://a.test/1", true)]
+    [InlineData("https://b.test/1", false)]
+    public void RestartGoesToTheRequestedRip(string url, bool restarted)
+    {
+        var response = Controller.RestartRip(url);
+
+        Assert.Equal(restarted, Assert.IsType<OkObjectResult>(response.Result).Value);
+        Assert.Equal(url, _ripper.RestartedIn);
+    }
+
     private sealed class SavingRipper : NotImplementedRipperSingleton
     {
         public string? SkippedIn { get; private set; } = "not skipped";
+        public string? RestartedIn { get; private set; }
+
+        // Only a.test/1 has a failed rip waiting
+        public override bool RestartRip(string url)
+        {
+            RestartedIn = url;
+            return url == "https://a.test/1";
+        }
 
         public override Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default)
         {

@@ -9,6 +9,7 @@ internal sealed class ConsoleUserPrompt : IUserPrompt
 {
     public async Task WaitForUserAsync(string message, CancellationToken cancellationToken = default)
     {
+        using var prompt = TuiInput.Prompt();
         TuiOutput.Write($"{message} Press Enter to continue...");
         await Task.Run(Console.ReadLine, cancellationToken);
     }
@@ -16,6 +17,7 @@ internal sealed class ConsoleUserPrompt : IUserPrompt
     public async Task<string?> AskForInputAsync(string message, bool isSecret = false,
                                                 CancellationToken cancellationToken = default)
     {
+        using var prompt = TuiInput.Prompt();
         TuiOutput.Write($"{message} (leave empty to cancel): ", newLine: false);
         Func<string?> read = isSecret ? ReadMasked : Console.ReadLine;
         var input = await Task.Run(read, cancellationToken);

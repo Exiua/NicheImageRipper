@@ -30,6 +30,11 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
     /// <summary>Set by the Close queue completion action; the REPL exits after the current command.</summary>
     private bool _closeRequested;
 
+    // Watches for the restart key while a failed rip's worker waits; null when not watching
+    private readonly Lock _restartWatchLock = new();
+    private CancellationTokenSource? _restartWatch;
+    private Task _restartWatchTask = Task.CompletedTask;
+
     public async Task Run(string[] args, CancellationToken cancellationToken = default)
     {
         _cancellationToken = cancellationToken;
@@ -472,7 +477,17 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
                 HandleRejectedUrls(rejected);
             }
 
-            switch (await Rip(ct))
+            RipStopReason stopReason;
+            try
+            {
+                stopReason = await Rip(ct);
+            }
+            finally
+            {
+                await StopWatchingForRestarts();
+            }
+
+            switch (stopReason)
             {
                 case RipStopReason.OutOfDiskSpace:
                     TuiOutput.Write("Ripping stopped: not enough disk space. The queue was kept; free up space and " +
@@ -700,14 +715,81 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
 
     protected override void PauseForDebugging()
     {
+        using var prompt = TuiInput.Prompt();
         TuiOutput.Write("Press any key to continue...");
         Console.ReadKey();
     }
 
     private static bool AskToReRipUrl(string url)
     {
+        using var prompt = TuiInput.Prompt();
         TuiOutput.Write($"Re-rip url (y/n)? {url}", newLine: false);
         return Console.ReadLine() == "y";
+    }
+
+    /// <summary>Tells the user how to restart the failed rip, and starts listening for it.</summary>
+    protected override void OnRipFailed(string url, int worker)
+    {
+        if (Console.IsInputRedirected)
+        {
+            return;
+        }
+
+        TuiOutput.Write($"Worker {worker} failed to rip {url}. Press R to restart failed rips while the others " +
+                        "carry on.", LogEventLevel.Warning);
+        lock (_restartWatchLock)
+        {
+            if (_restartWatch is not null)
+            {
+                return;
+            }
+
+            _restartWatch = new CancellationTokenSource();
+            _restartWatchTask = WatchForRestarts(_restartWatch.Token);
+        }
+    }
+
+    private async Task WatchForRestarts(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                if (TuiInput.TryReadKey(out var key) && key.Key == ConsoleKey.R)
+                {
+                    var restarted = RestartFailedRips();
+                    TuiOutput.Write(restarted == 0
+                        ? "No failed rips to restart"
+                        : $"Restarting {restarted} failed rip(s)");
+                }
+
+                await Task.Delay(100, cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task StopWatchingForRestarts()
+    {
+        CancellationTokenSource? watch;
+        Task watchTask;
+        lock (_restartWatchLock)
+        {
+            watch = _restartWatch;
+            watchTask = _restartWatchTask;
+            _restartWatch = null;
+        }
+
+        if (watch is null)
+        {
+            return;
+        }
+
+        await watch.CancelAsync();
+        await watchTask;
+        watch.Dispose();
     }
 
     private void HandleRejectedUrls(RejectedUrlsInfo failedUrls)

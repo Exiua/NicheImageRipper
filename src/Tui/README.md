@@ -25,6 +25,9 @@ Type a URL at the prompt to queue it, then `rip` to start. Common commands:
 | `clear cache`, `clear queue` | Clear the partial-save cache or the queue           |
 | `help`, `quit`              | Show all commands, or save and exit                  |
 
+With `concurrent` above 1, a URL that fails every attempt leaves its worker waiting while the others carry on; press
+`R` during the rip to restart it where it stopped.
+
 It uses the same `config.json` and data folder as the GUI.
 
 ## Development

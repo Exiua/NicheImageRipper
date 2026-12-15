@@ -31,6 +31,8 @@ public abstract class NotImplementedRipperSingleton : INicheImageRipperSingleton
     public virtual Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default) =>
         throw new NotImplementedException();
 
+    public virtual bool RestartRip(string url) => throw new NotImplementedException();
+
     public virtual IEnumerable<HistoryEntry> GetHistory(int start, int offset, HistoryFilter? filter = null) =>
         throw new NotImplementedException();
 

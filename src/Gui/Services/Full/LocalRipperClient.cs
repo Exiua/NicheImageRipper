@@ -77,6 +77,11 @@ public class LocalRipperClient : IRipperClient
         return _ripper.SkipCurrentFile(url, cancellationToken);
     }
 
+    public Task<bool> RestartRip(string url, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(_ripper.RestartRip(url));
+    }
+
     public Task<IEnumerable<string>> GetUrlQueue(CancellationToken cancellationToken = default)
     {
         return Task.FromResult<IEnumerable<string>>(_ripper.GetUrlQueueSnapshot());

@@ -13,4 +13,9 @@ public record ActiveRipsResponse(List<ActiveRip> Rips, bool Paused);
 ///     Which worker rips it, from 1 to MaxConcurrentRips. Log events the rip writes carry the same number (the
 ///     <c>worker</c> field of log events on <c>/ws/events</c>).
 /// </param>
-public record ActiveRip(string Url, int Current, int Total, int Worker);
+/// <param name="Failed">
+///     Whether the rip failed every attempt. Its worker waits for <c>POST /api/state/restart</c> while the other rips go
+///     on.
+/// </param>
+/// <param name="Error">Why the rip failed, while <paramref name="Failed"/>.</param>
+public record ActiveRip(string Url, int Current, int Total, int Worker, bool Failed = false, string? Error = null);

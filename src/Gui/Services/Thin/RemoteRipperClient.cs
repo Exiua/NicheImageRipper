@@ -60,6 +60,11 @@ public class RemoteRipperClient : IRipperClient
         return _backendConnector.SkipCurrentFileAsync(url, cancellationToken);
     }
 
+    public Task<bool> RestartRip(string url, CancellationToken cancellationToken = default)
+    {
+        return _backendConnector.RestartRipAsync(url, cancellationToken);
+    }
+
     public async Task<IEnumerable<string>> GetUrlQueue(CancellationToken cancellationToken = default)
     {
         var queue = await _backendConnector.GetQueueSnapshotAsync(cancellationToken);
@@ -79,7 +84,7 @@ public class RemoteRipperClient : IRipperClient
     public async Task<IReadOnlyList<ActiveRipInfo>> GetActiveRips(CancellationToken cancellationToken = default)
     {
         var response = await _backendConnector.GetActiveRipsAsync(cancellationToken);
-        return response.Rips.Select(r => new ActiveRipInfo(r.Url, r.Current, r.Total, r.Worker)).ToList();
+        return response.Rips.Select(r => new ActiveRipInfo(r.Url, r.Current, r.Total, r.Worker, r.Failed, r.Error)).ToList();
     }
 
     public Task<CurrentRipFiles> GetCurrentRipFiles(string? url = null, CancellationToken cancellationToken = default)

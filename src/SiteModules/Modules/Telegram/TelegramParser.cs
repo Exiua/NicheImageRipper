@@ -14,7 +14,7 @@ namespace NicheImageRipper.SiteModules.Modules.Telegram;
 ///     <c>telegram</c> keyword (see <see cref="TelegramInputExpander"/>).
 /// </summary>
 public class TelegramParser : HtmlParser, IMultiSiteHtmlParser, INormalizingHtmlParser, ICustomSettingsHtmlParser,
-                              IUpdatableHtmlParser
+                              IUpdatableHtmlParser, IInteractiveLoginHtmlParser
 {
     public static string ParserName => "telegram";
     public static string[] SupportedUrls { get; } = ["https://t.me/"];
@@ -22,6 +22,7 @@ public class TelegramParser : HtmlParser, IMultiSiteHtmlParser, INormalizingHtml
     // Sites are looked up by the host's second-level label, which for t.me is "t"
     public static string[] AdditionalParserNames { get; } = ["t"];
     public static Type CustomSettingsType => typeof(TelegramSettings);
+    public static ISiteLoginHandler LoginHandler { get; } = new TelegramLoginHandler();
     protected override bool RequiresNavigation => false;
 
     public static IReadOnlyList<(string Pattern, UrlMatchKind Kind)> NormalizationPatterns { get; } =

@@ -5,6 +5,7 @@ using NicheImageRipper.Core.Enums;
 using NicheImageRipper.Sdk.Configuration;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Enums;
+using NicheImageRipper.Sdk.SiteParsing;
 
 namespace NicheImageRipper.Gui.Services;
 
@@ -53,4 +54,10 @@ public interface IRipperSettings : IAsyncInitialization
     /// <summary>The custom settings schema of every site that declares one, keyed by parser name.</summary>
     public Task<IReadOnlyDictionary<string, SiteSettingsSchema>> GetSiteSettingsSchemas(
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     The login handler of every site that can be logged in to ahead of a rip, keyed by parser name. Empty when the
+    ///     sites run elsewhere (thin client), since the login prompts can only be shown where they run.
+    /// </summary>
+    public IReadOnlyDictionary<string, ISiteLoginHandler> GetSiteLoginHandlers();
 }

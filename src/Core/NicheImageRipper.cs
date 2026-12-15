@@ -799,6 +799,7 @@ public partial class NicheImageRipper : IDisposable
             removed = UrlQueue.RemoveAll(toRemove.Contains);
         }
 
+        DismissFailedRips(toRemove);
         if (removed > 0)
         {
             OnUrlQueueUpdated?.Invoke();

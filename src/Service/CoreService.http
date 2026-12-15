@@ -44,6 +44,10 @@ X-API-Key: {{ApiKey}}
 POST {{HostAddress}}/api/state/resume
 X-API-Key: {{ApiKey}}
 
+### Restart a failed rip (its worker waits while the other rips go on)
+POST {{HostAddress}}/api/state/restart?url=https%3A%2F%2Fexample.com%2Fgallery
+X-API-Key: {{ApiKey}}
+
 ###
 GET {{HostAddress}}/api/state/is-ripping
 X-API-Key: {{ApiKey}}

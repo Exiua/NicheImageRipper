@@ -46,7 +46,9 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
 
     public ActiveRipsResponse GetActiveRips()
     {
-        var rips = _ripper.GetActiveRips().Select(r => new ActiveRip(r.Url, r.Current, r.Total, r.Worker)).ToList();
+        var rips = _ripper.GetActiveRips()
+                          .Select(r => new ActiveRip(r.Url, r.Current, r.Total, r.Worker, r.Failed, r.Error))
+                          .ToList();
         return new ActiveRipsResponse(rips, _ripper.Paused);
     }
 
@@ -197,6 +199,11 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
     public Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default)
     {
         return _ripper.SkipCurrentFile(url, cancellationToken);
+    }
+
+    public bool RestartRip(string url)
+    {
+        return _ripper.RestartRip(url);
     }
 
     public IEnumerable<HistoryEntry> GetHistory(int start, int offset, HistoryFilter? filter = null)

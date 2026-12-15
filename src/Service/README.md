@@ -32,6 +32,10 @@ With `MaxConcurrentRips` above 1, URLs of different sites rip at once (never two
 `GET /api/queue/active` lists every rip with its progress; `/api/queue/current/files` and `/api/state/skip-file` take
 an optional `?url=` to pick one, and default to the rip that started first.
 
+A URL that fails every attempt leaves its worker waiting (`failed` and `error` on its entry in `/api/queue/active`)
+while the other workers carry on. `POST /api/state/restart?url=` starts it again where it stopped; dequeuing the URL lets
+the worker go instead. Once nothing else is ripping, the waiting workers are let go and ripping stops.
+
 Stopping the service (Ctrl+C or a service manager's stop) cancels a rip in progress and saves the queue, rip position
 and settings. `PATCH /api/settings` saves settings right away.
 

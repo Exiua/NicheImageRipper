@@ -39,6 +39,8 @@ public interface INicheImageRipperSingleton
     ///     at. Defaults to the rip that started first.
     /// </summary>
     public Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default);
+    /// <inheritdoc cref="Core.NicheImageRipper.RestartRip"/>
+    public bool RestartRip(string url);
     public IEnumerable<HistoryEntry> GetHistory(int start, int offset, HistoryFilter? filter = null);
     public int GetHistoryCount();
     public GeneralConfig GetConfig();

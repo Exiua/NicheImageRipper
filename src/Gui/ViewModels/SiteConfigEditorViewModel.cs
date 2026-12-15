@@ -4,11 +4,14 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Reactive;
 using System.Reactive.Linq;
+using System.Reactive.Subjects;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
 using NicheImageRipper.Sdk.Configuration;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Enums;
+using NicheImageRipper.Sdk.SiteParsing;
 using ReactiveUI;
 
 namespace NicheImageRipper.Gui.ViewModels;
@@ -22,6 +25,7 @@ public class SiteConfigEditorViewModel : ViewModelBase
     private readonly HashSet<string> _knownSiteNames;
     private readonly IReadOnlyDictionary<string, GalleryUpdateSupport> _updateSupport;
     private readonly IReadOnlyDictionary<string, SiteSettingsSchema> _settingsSchemas;
+    private readonly IReadOnlyDictionary<string, ISiteLoginHandler> _loginHandlers;
 
     public ObservableCollection<SiteConfigEntryViewModel> Sites { get; }
     public IReadOnlyList<string> KnownSiteNames { get; }
@@ -55,19 +59,23 @@ public class SiteConfigEditorViewModel : ViewModelBase
 
     public SiteConfigEditorViewModel()
         : this(new Dictionary<string, SiteConfig>(), [], new Dictionary<string, GalleryUpdateSupport>(),
-            new Dictionary<string, SiteSettingsSchema>())
+            new Dictionary<string, SiteSettingsSchema>(), new Dictionary<string, ISiteLoginHandler>())
     {
     }
 
     /// <param name="updateSupport">The update strategies of each updatable site, keyed by parser name.</param>
     /// <param name="settingsSchemas">The custom settings of each site that declares them, keyed by parser name.</param>
+    /// <param name="loginHandlers">The login handler of each site that can be logged in to from here, keyed by
+    /// parser name.</param>
     public SiteConfigEditorViewModel(IReadOnlyDictionary<string, SiteConfig> sites, IReadOnlyList<string> knownSiteNames,
                                      IReadOnlyDictionary<string, GalleryUpdateSupport> updateSupport,
-                                     IReadOnlyDictionary<string, SiteSettingsSchema> settingsSchemas)
+                                     IReadOnlyDictionary<string, SiteSettingsSchema> settingsSchemas,
+                                     IReadOnlyDictionary<string, ISiteLoginHandler> loginHandlers)
     {
         _knownSiteNames = new HashSet<string>(knownSiteNames, StringComparer.OrdinalIgnoreCase);
         _updateSupport = new Dictionary<string, GalleryUpdateSupport>(updateSupport, StringComparer.OrdinalIgnoreCase);
         _settingsSchemas = new Dictionary<string, SiteSettingsSchema>(settingsSchemas, StringComparer.OrdinalIgnoreCase);
+        _loginHandlers = new Dictionary<string, ISiteLoginHandler>(loginHandlers, StringComparer.OrdinalIgnoreCase);
         KnownSiteNames = knownSiteNames;
         Sites = new ObservableCollection<SiteConfigEntryViewModel>(
             sites.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
@@ -84,7 +92,7 @@ public class SiteConfigEditorViewModel : ViewModelBase
 
     private SiteConfigEntryViewModel CreateEntry(string name, SiteConfig config) =>
         new(name, config, IsKnown(name), _updateSupport.GetValueOrDefault(name),
-            _settingsSchemas.GetValueOrDefault(name));
+            _settingsSchemas.GetValueOrDefault(name), _loginHandlers.GetValueOrDefault(name));
 
     private void AddSite()
     {
@@ -279,6 +287,26 @@ public class SiteConfigEntryViewModel : ViewModelBase
 
     public ReactiveCommand<Unit, Unit> ToggleCustomJsonCommand { get; }
 
+    private readonly ISiteLoginHandler? _loginHandler;
+
+    /// <summary>True when the site can be logged in to from here, ahead of a rip.</summary>
+    public bool HasLoginHandler => _loginHandler is not null;
+
+    public string LoginStatus
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    } = "Checking…";
+
+    public bool LoginStatusIsError
+    {
+        get;
+        private set => this.RaiseAndSetIfChanged(ref field, value);
+    }
+
+    public ReactiveCommand<Unit, Unit> LogInCommand { get; }
+    public ReactiveCommand<Unit, Unit> LogOutCommand { get; }
+
     // ComboBoxes push a null SelectedItem back while their items are being (re)bound; ignore it rather than
     // losing the selection.
     public GalleryUpdateModeOption OverrideGalleryUpdateMode
@@ -342,9 +370,11 @@ public class SiteConfigEntryViewModel : ViewModelBase
 
     /// <param name="updateSupport">Null when the site isn't updatable (or unknown).</param>
     /// <param name="settingsSchema">Null when the site doesn't declare its custom settings (or is unknown).</param>
+    /// <param name="loginHandler">Null when the site can't be logged in to from here.</param>
     public SiteConfigEntryViewModel(string name, SiteConfig config, bool isKnownSite,
                                     GalleryUpdateSupport? updateSupport = null,
-                                    SiteSettingsSchema? settingsSchema = null)
+                                    SiteSettingsSchema? settingsSchema = null,
+                                    ISiteLoginHandler? loginHandler = null)
     {
         Name = name;
         IsKnownSite = isKnownSite;
@@ -369,6 +399,16 @@ public class SiteConfigEntryViewModel : ViewModelBase
         CustomJson = config.Custom is { } custom ? JsonSerializer.Serialize(custom, IndentedJson) : "";
         _hadCustom = config.Custom is not null;
         ToggleCustomJsonCommand = ReactiveCommand.Create(ToggleCustomJson);
+        _loginHandler = loginHandler;
+        // One flag for both, so neither starts while the other is running
+        var loginIdle = new BehaviorSubject<bool>(true);
+        LogInCommand = ReactiveCommand.CreateFromTask(LogInAsync, loginIdle);
+        LogOutCommand = ReactiveCommand.CreateFromTask(LogOutAsync, loginIdle);
+        LogInCommand.IsExecuting.CombineLatest(LogOutCommand.IsExecuting, (a, b) => !a && !b).Subscribe(loginIdle);
+        if (loginHandler is not null)
+        {
+            _ = RunLoginActionAsync(() => loginHandler.GetStatusAsync());
+        }
 
         if (settingsSchema is null)
         {
@@ -388,6 +428,43 @@ public class SiteConfigEntryViewModel : ViewModelBase
         {
             CustomError = error!;
             IsEditingCustomJson = true;
+        }
+    }
+
+    /// <summary>Logs in with the values currently in the editor, so they don't have to be saved first.</summary>
+    private async Task LogInAsync()
+    {
+        if (!TryBuild(out var config, out var error))
+        {
+            LoginStatus = error ?? "Invalid config";
+            LoginStatusIsError = true;
+            return;
+        }
+
+        LoginStatus = "Logging in…";
+        LoginStatusIsError = false;
+        await RunLoginActionAsync(() => _loginHandler!.LoginAsync(config));
+    }
+
+    private async Task LogOutAsync()
+    {
+        LoginStatus = "Logging out…";
+        LoginStatusIsError = false;
+        await RunLoginActionAsync(() => _loginHandler!.LogoutAsync());
+    }
+
+    private async Task RunLoginActionAsync(Func<Task<string>> action)
+    {
+        try
+        {
+            // Off the UI thread, since the handler's prompts need it free to show
+            LoginStatus = await Task.Run(action);
+            LoginStatusIsError = false;
+        }
+        catch (Exception e)
+        {
+            LoginStatus = e.Message;
+            LoginStatusIsError = true;
         }
     }
 

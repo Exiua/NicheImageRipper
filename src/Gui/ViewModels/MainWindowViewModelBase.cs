@@ -705,7 +705,8 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         var knownSiteNames = await RipperSettings.GetKnownSiteNames(cancellationToken);
         var updateSupport = await RipperSettings.GetGalleryUpdateSupport(cancellationToken);
         var settingsSchemas = await RipperSettings.GetSiteSettingsSchemas(cancellationToken);
-        var editor = new SiteConfigEditorViewModel(RipperSettings.Sites, knownSiteNames, updateSupport, settingsSchemas);
+        var editor = new SiteConfigEditorViewModel(RipperSettings.Sites, knownSiteNames, updateSupport, settingsSchemas,
+            RipperSettings.GetSiteLoginHandlers());
         var saved = await ShowSiteConfigDialog.Handle(editor);
         if (!saved)
         {
@@ -1108,6 +1109,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
             var card = FindActiveRip(rip.Url) ?? AddActiveRip(rip.Url);
             card.Worker = rip.Worker;
             card.SetProgress(rip.Current, rip.Total);
+            card.SetFailed(rip.Failed, rip.Error);
         }
 
         CurrentUrl = ActiveRips.Count == 0 ? null : ActiveRips[0].Url;
@@ -1120,7 +1122,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
 
     private ActiveRipViewModel AddActiveRip(string url)
     {
-        var card = new ActiveRipViewModel(url, SkipCurrentFile, ViewCurrentRipFiles, ShowLogsOfWorker);
+        var card = new ActiveRipViewModel(url, SkipCurrentFile, ViewCurrentRipFiles, ShowLogsOfWorker, RestartRip);
         ActiveRips.Add(card);
         return card;
     }
@@ -1413,6 +1415,23 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         if (!await RipperClient.SkipCurrentFile(url, cancellationToken))
         {
             Notify("No file to skip", "Skip File");
+        }
+    }
+
+    private async Task RestartRip(string url, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            if (!await RipperClient.RestartRip(url, cancellationToken))
+            {
+                Notify("This rip can't be restarted anymore; select Rip to try it again", "Restart rip",
+                    NotificationType.Warning);
+            }
+        }
+        catch (Exception e)
+        {
+            Logger.LogError(e, "Failed to restart {Url}", url);
+            Notify("Couldn't restart the rip", "Restart rip", NotificationType.Error);
         }
     }
 

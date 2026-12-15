@@ -42,6 +42,10 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
+        <!-- An active rip whose worker is waiting for a restart -->
+        <Style Selector="TextBlock.status.failed">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+        </Style>
         <!-- Fluent's default 24px tab headers are oversized for a utility window -->
         <Style Selector="TabControl.main > TabItem">
             <Setter Property="FontSize" Value="15" />
@@ -162,11 +166,16 @@
                                                            TextTrimming="CharacterEllipsis" Opacity="0.8" />
                                                 <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="10"
                                                             Margin="0,0,0,6">
-                                                    <TextBlock Classes="status" Text="{Binding ProgressText}" VerticalAlignment="Center" />
+                                                    <TextBlock Classes="status" Classes.failed="{Binding Failed}"
+                                                               Text="{Binding ProgressText}" VerticalAlignment="Center"
+                                                               ToolTip.Tip="{Binding Error}" />
+                                                    <Button Command="{Binding RestartCommand}" Padding="8,2" FontSize="12"
+                                                            IsVisible="{Binding Failed}"
+                                                            ToolTip.Tip="Rip this URL again on the same worker, picking up where it stopped">Restart</Button>
                                                     <Button Command="{Binding ShowLogsCommand}" Padding="8,2" FontSize="12"
                                                             ToolTip.Tip="Show this rip's log lines in the Logs tab">Logs</Button>
                                                     <Button Command="{Binding SkipFileCommand}" Padding="8,2" FontSize="12"
-                                                            ToolTip.Tip="Skip the file this rip is downloading (leaves an empty &lt;filename&gt;.skip in its place)">Skip file</Button>
+                                                            ToolTip.Tip="Skip the file this rip is downloading, or the one it failed at (leaves an empty &lt;filename&gt;.skip in its place)">Skip file</Button>
                                                     <Button Command="{Binding ViewFilesCommand}" Padding="8,2" FontSize="12"
                                                             ToolTip.Tip="View every file this rip will download">View files…</Button>
                                                 </StackPanel>

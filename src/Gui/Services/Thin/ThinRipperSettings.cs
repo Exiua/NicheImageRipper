@@ -1,3 +1,4 @@
+using NicheImageRipper.Sdk.SiteParsing;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -215,6 +216,9 @@ public class ThinRipperSettings : IRipperSettings
         var schemaByName = await _backendConnector.GetSiteSettingsSchemasAsync(cancellationToken);
         return new Dictionary<string, SiteSettingsSchema>(schemaByName, StringComparer.OrdinalIgnoreCase);
     }
+
+    public IReadOnlyDictionary<string, ISiteLoginHandler> GetSiteLoginHandlers() =>
+        new Dictionary<string, ISiteLoginHandler>();
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {

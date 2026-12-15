@@ -8,6 +8,8 @@ using NicheImageRipper.Gui.Models;
 using NicheImageRipper.Sdk.Configuration;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Enums;
+using NicheImageRipper.Sdk.SiteParsing;
+using NicheImageRipper.Core.SiteParsing;
 
 namespace NicheImageRipper.Gui.Services.Full;
 
@@ -161,5 +163,19 @@ public class FullRipperSettings : IRipperSettings
     {
         return Task.FromResult<IReadOnlyDictionary<string, SiteSettingsSchema>>(
             Core.NicheImageRipper.GetSiteSettingsSchemas());
+    }
+
+    public IReadOnlyDictionary<string, ISiteLoginHandler> GetSiteLoginHandlers()
+    {
+        var handlers = new Dictionary<string, ISiteLoginHandler>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in HtmlParserFactory.ParserNames)
+        {
+            if (IInteractiveLoginHtmlParser.For(HtmlParserFactory.ResolveType(name)) is { } handler)
+            {
+                handlers[name] = handler;
+            }
+        }
+
+        return handlers;
     }
 }

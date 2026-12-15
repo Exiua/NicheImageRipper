@@ -18,6 +18,7 @@
   - `Code`: asks for the login code Telegram sends, through `UserPrompt.Current.AskForInputAsync` (a dialog in the GUI, a console prompt in the Tui).
   - `QrCode`: shows a QR code through `UserPrompt.Current.ShowQrCode` (a window in the GUI, block characters in the Tui) to scan in the Telegram app under Settings > Devices > Link Desktop Device. Telegram issues a new code about every 30 s and the shown one is replaced; closing the window cancels. A saved session is resumed first (for whichever account it's for), so the code only shows when there's no working session. Two-step verification is asked for after the scan, through WTelegram's config callback.
 - The session is then kept in AppData `Telegram/WTelegram.session`, so login happens once. The Service can't prompt, so log in once from the GUI or Tui first.
+- The GUI's site config editor can do this ahead of a rip (`IInteractiveLoginHtmlParser`, `TelegramLoginHandler`): the `telegram` entry shows the login status with **Log in** (uses the editor's unsaved values; a working saved session is resumed rather than asking again) and **Log out** (logs the session out on Telegram's side if connected, then deletes the session file; needed to switch accounts). Not shown in thin client mode, where the session lives on the Service's machine.
 
 ## Queue keyword
 

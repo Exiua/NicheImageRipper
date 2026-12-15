@@ -137,6 +137,24 @@
                 <TextBlock IsVisible="{Binding !IsKnownSite}" Foreground="Orange" TextWrapping="Wrap"
                            Text="No loaded site module uses this name, so this config will be ignored." />
 
+                <Border IsVisible="{Binding HasLoginHandler}" BorderBrush="Gray" BorderThickness="1"
+                        CornerRadius="4" Padding="10">
+                    <Grid ColumnDefinitions="*,Auto,Auto">
+                        <TextBlock Grid.Column="0" Text="{Binding LoginStatus}" TextWrapping="Wrap"
+                                   VerticalAlignment="Center" Classes.error="{Binding LoginStatusIsError}">
+                            <TextBlock.Styles>
+                                <Style Selector="TextBlock.error">
+                                    <Setter Property="Foreground" Value="IndianRed" />
+                                </Style>
+                            </TextBlock.Styles>
+                        </TextBlock>
+                        <Button Grid.Column="1" Margin="10,0,0,0" Command="{Binding LogInCommand}"
+                                ToolTip.Tip="Log in now with the values below (they don't need saving first), instead of being asked during a rip. A saved session that still works is reused">Log in</Button>
+                        <Button Grid.Column="2" Margin="5,0,0,0" Command="{Binding LogOutCommand}"
+                                ToolTip.Tip="End the saved session, so the next login starts over (e.g. to switch accounts)">Log out</Button>
+                    </Grid>
+                </Border>
+
                 <CheckBox IsChecked="{Binding HasLogin}"
                           ToolTip.Tip="Sign in to this site with these credentials, for sites that need an account">Login</CheckBox>
                 <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" IsEnabled="{Binding HasLogin}"

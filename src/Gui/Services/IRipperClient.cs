@@ -42,6 +42,11 @@ public interface IRipperClient : IAsyncInitialization, IDisposable
     /// </summary>
     /// <returns>True if there was a file to skip.</returns>
     public Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default);
+    /// <summary>
+    ///     Starts <paramref name="url"/>'s failed rip again where it stopped. Works while other rips are still going.
+    /// </summary>
+    /// <returns>False if no rip of <paramref name="url"/> is waiting for a restart.</returns>
+    public Task<bool> RestartRip(string url, CancellationToken cancellationToken = default);
     public Task<IEnumerable<string>> GetUrlQueue(CancellationToken cancellationToken = default);
     public Task<int> GetUrlQueueCount(CancellationToken cancellationToken = default);
     /// <returns>URL being ripped (the one that started first when several are), or null when idle</returns>

@@ -37,11 +37,37 @@ public partial class NicheImageRipper
         /// <summary>Whether the rip hasn't finished, so <see cref="SaveData"/> should save where it got to.</summary>
         public bool Interrupted { get; set; } = true;
 
+        // Guarded by _ripsLock
+        public RipSlotState State { get; set; } = RipSlotState.Running;
+
+        /// <summary>Why the rip failed, while it's waiting for a restart. Guarded by _ripsLock.</summary>
+        public string? Error { get; set; }
+
+        /// <summary>The failure to rethrow if the rip is never restarted. Only the rip loop touches it.</summary>
+        public ExceptionDispatchInfo? Failure { get; set; }
+
+        /// <summary>Whether the rip failed and hasn't been started again yet. Read under _ripsLock.</summary>
+        public bool Failed => State != RipSlotState.Running;
+
         public FileRipper.ProgressChangedHandler? ProgressHandler { get; set; }
 
         // Guarded by _ripsLock
         public int ProgressCurrent { get; set; }
         public int ProgressTotal { get; set; }
+    }
+
+    private enum RipSlotState
+    {
+        Running,
+
+        /// <summary>Failed every attempt; its worker keeps the slot and the site until it's restarted.</summary>
+        Failed,
+
+        /// <summary>Failed, and the rip loop should start it again.</summary>
+        RestartRequested,
+
+        /// <summary>Failed, and its URL was dequeued, so the rip loop should let its worker go.</summary>
+        Dismissed,
     }
 
     /// <summary>How many URLs can rip at once. Takes effect when the next <see cref="Rip"/> starts.</summary>
@@ -68,6 +94,9 @@ public partial class NicheImageRipper
     private bool _paused;
     private WebDriverPool? _webDriverPool;
     private int _ripperCapacity;
+
+    // Whether the rip loop can still act on restarts of failed rips
+    private bool _acceptingRestarts;
 
     // Handed to the ripper that takes this URL, then cleared
     private string? _cleanStartUrl;
@@ -122,7 +151,8 @@ public partial class NicheImageRipper
     {
         lock (_ripsLock)
         {
-            return _activeRips.Select(r => new ActiveRipInfo(r.Url, r.ProgressCurrent, r.ProgressTotal, r.Worker))
+            return _activeRips.Select(r => new ActiveRipInfo(r.Url, r.ProgressCurrent, r.ProgressTotal, r.Worker,
+                                  r.Failed, r.Error))
                               .ToList();
         }
     }
@@ -202,8 +232,14 @@ public partial class NicheImageRipper
         var (rip, stopped) = FindRip(url);
         if (rip is not null)
         {
+            bool failed;
+            lock (_ripsLock)
+            {
+                failed = rip.Failed;
+            }
+
             // Report the URL even before it's parsed, so the window can tell parsing apart from idle
-            return rip.Ripper.GetCurrentRipFiles() with { Url = rip.Url, Stopped = false };
+            return rip.Ripper.GetCurrentRipFiles() with { Url = rip.Url, Stopped = failed };
         }
 
         return stopped?.GetCurrentRipFiles() ?? CurrentRipFiles.Empty;
@@ -236,10 +272,77 @@ public partial class NicheImageRipper
     }
 
     /// <summary>
+    ///     Starts <paramref name="url"/>'s failed rip again on the same worker and ripper, picking up where it stopped.
+    ///     Only works while <see cref="Rip"/> is still running, i.e. while other rips are.
+    /// </summary>
+    /// <returns>False if no rip of <paramref name="url"/> is waiting for a restart.</returns>
+    public bool RestartRip(string url)
+    {
+        lock (_ripsLock)
+        {
+            var rip = _activeRips.Find(r => r.Url == url);
+            if (!_acceptingRestarts || rip is not { State: RipSlotState.Failed })
+            {
+                return false;
+            }
+
+            rip.State = RipSlotState.RestartRequested;
+        }
+
+        SignalQueueChanged();
+        return true;
+    }
+
+    /// <summary>Starts every failed rip again, as <see cref="RestartRip"/> does.</summary>
+    /// <returns>How many rips were restarted.</returns>
+    public int RestartFailedRips()
+    {
+        int restarted;
+        lock (_ripsLock)
+        {
+            if (!_acceptingRestarts)
+            {
+                return 0;
+            }
+
+            var failed = _activeRips.Where(r => r.State == RipSlotState.Failed).ToList();
+            failed.ForEach(r => r.State = RipSlotState.RestartRequested);
+            restarted = failed.Count;
+        }
+
+        if (restarted > 0)
+        {
+            SignalQueueChanged();
+        }
+
+        return restarted;
+    }
+
+    /// <summary>Lets the workers of failed rips of <paramref name="urls"/> go, since they won't be restarted.</summary>
+    private void DismissFailedRips(IReadOnlySet<string> urls)
+    {
+        var dismissed = false;
+        lock (_ripsLock)
+        {
+            foreach (var rip in _activeRips.Where(r => r.Failed && urls.Contains(r.Url)))
+            {
+                rip.State = RipSlotState.Dismissed;
+                dismissed = true;
+            }
+        }
+
+        if (dismissed)
+        {
+            SignalQueueChanged();
+        }
+    }
+
+    /// <summary>
     ///     Rips queued URLs until the queue is empty, up to <see cref="MaxConcurrentRips"/> at once but never two of the
-    ///     same site. URLs queued while it runs are picked up straight away. If a URL fails, no more rips start and the
-    ///     ones running are left to finish before the failure is rethrown. If the disk fills up, the running rips are
-    ///     cancelled. Returns <see cref="RipStopReason.NothingToRip"/> if the queue was already empty.
+    ///     same site. URLs queued while it runs are picked up straight away. A URL that fails keeps its worker (and its
+    ///     site) until <see cref="RestartRip"/> starts it again or it's dequeued, while the other workers carry on; once
+    ///     nothing else is ripping, the first failure left unrestarted is rethrown. If the disk fills up, the running
+    ///     rips are cancelled. Returns <see cref="RipStopReason.NothingToRip"/> if the queue was already empty.
     /// </summary>
     /// <exception cref="InvalidOperationException">A rip is already running.</exception>
     public async Task<RipStopReason> Rip(CancellationToken cancellationToken = default)
@@ -254,20 +357,23 @@ public partial class NicheImageRipper
             using var stopRips = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var running = new Dictionary<Task<RipUrlResult>, RipSlot>();
             ExceptionDispatchInfo? failure = null;
+            ExceptionDispatchInfo? unrestartedFailure = null;
             var outOfDiskSpace = false;
             var anyStarted = false;
 
             PrepareRippers();
+            SetAcceptingRestarts(true);
             Logger.Debug("Starting rip");
             while (true)
             {
                 // Taken before reading the queue, so a URL queued after the read still wakes the loop
                 var queueChanged = Volatile.Read(ref _queueChanged).Task;
+                ReleaseDismissedRips();
                 if (failure is null && !outOfDiskSpace)
                 {
                     try
                     {
-                        foreach (var slot in StartRips())
+                        foreach (var slot in TakeRestarts().Concat(StartRips()))
                         {
                             running.Add(Task.Run(() => RipUrl(slot, stopRips.Token), CancellationToken.None), slot);
                             anyStarted = true;
@@ -278,9 +384,20 @@ public partial class NicheImageRipper
                         failure = ExceptionDispatchInfo.Capture(e);
                     }
                 }
+                else
+                {
+                    SetAcceptingRestarts(false);
+                }
 
                 if (running.Count == 0)
                 {
+                    // Once the loop is stopping for good, nothing more can start, restarts included
+                    if (!TryEndFailedRips(ref unrestartedFailure, force: failure is not null || outOfDiskSpace))
+                    {
+                        // A restart or dismissal came in since the queue was read
+                        continue;
+                    }
+
                     break;
                 }
 
@@ -295,6 +412,7 @@ public partial class NicheImageRipper
                 running.Remove(task);
                 // What's logged while wrapping the rip up belongs to its worker too
                 using var logContext = finishedSlot.PushLogContext();
+                var keepSlot = false;
                 try
                 {
                     var result = await task;
@@ -315,15 +433,27 @@ public partial class NicheImageRipper
                 }
                 catch (Exception e)
                 {
-                    // Rips cancelled because the disk filled up aren't failures of their own
-                    if (!outOfDiskSpace)
+                    if (stopRips.IsCancellationRequested)
                     {
-                        failure ??= ExceptionDispatchInfo.Capture(e);
+                        // Rips cancelled because the disk filled up aren't failures of their own
+                        if (!outOfDiskSpace)
+                        {
+                            failure ??= ExceptionDispatchInfo.Capture(e);
+                        }
+                    }
+                    else
+                    {
+                        // The worker waits with its ripper, so a restart resumes where the rip stopped
+                        keepSlot = true;
+                        FailRip(finishedSlot, ExceptionDispatchInfo.Capture(e));
                     }
                 }
                 finally
                 {
-                    EndRip(finishedSlot);
+                    if (!keepSlot)
+                    {
+                        EndRip(finishedSlot);
+                    }
                 }
 
                 SaveUnfinishedUrlsToDisk(); // Save after each rip to avoid data loss
@@ -336,12 +466,138 @@ public partial class NicheImageRipper
             }
 
             failure?.Throw();
+            unrestartedFailure?.Throw();
             return anyStarted ? RipStopReason.QueueFinished : RipStopReason.NothingToRip;
         }
         finally
         {
+            // Failed rips are only left behind if the loop itself threw or was stopped
+            SetAcceptingRestarts(false);
+            ExceptionDispatchInfo? ignored = null;
+            TryEndFailedRips(ref ignored, force: true);
             Interlocked.Exchange(ref _ripping, 0);
         }
+    }
+
+    /// <summary>
+    ///     Called when a rip has failed every attempt and its worker is left waiting for a restart. Does nothing here;
+    ///     a host can override it to tell the user how to restart it.
+    /// </summary>
+    protected virtual void OnRipFailed(string url, int worker)
+    {
+    }
+
+    private void SetAcceptingRestarts(bool accepting)
+    {
+        lock (_ripsLock)
+        {
+            _acceptingRestarts = accepting;
+        }
+    }
+
+    /// <summary>Leaves <paramref name="slot"/>'s worker waiting for a restart.</summary>
+    private void FailRip(RipSlot slot, ExceptionDispatchInfo failure)
+    {
+        slot.Failure = failure;
+        lock (_ripsLock)
+        {
+            slot.State = RipSlotState.Failed;
+            slot.Error = failure.SourceException.Message;
+        }
+
+        Logger.Warning("Worker {Worker} stopped at {Url:l}; restart it to try again while the other workers carry on",
+            slot.Worker, slot.Url);
+        OnRipFailed(slot.Url, slot.Worker);
+    }
+
+    /// <summary>The failed rips to start again, now marked running.</summary>
+    private List<RipSlot> TakeRestarts()
+    {
+        List<RipSlot> restarts;
+        lock (_ripsLock)
+        {
+            restarts = _activeRips.Where(r => r.State == RipSlotState.RestartRequested).ToList();
+            foreach (var slot in restarts)
+            {
+                slot.State = RipSlotState.Running;
+                slot.Error = null;
+                slot.Ripper.Paused = _paused;
+            }
+        }
+
+        foreach (var slot in restarts)
+        {
+            slot.Failure = null;
+            using (slot.PushLogContext())
+            {
+                Logger.Information("Restarting {Url:l}", slot.Url);
+            }
+        }
+
+        if (restarts.Count > 0)
+        {
+            OnUrlQueueUpdated?.Invoke();
+        }
+
+        return restarts;
+    }
+
+    /// <summary>Lets go of the workers of failed rips whose URLs were dequeued.</summary>
+    private void ReleaseDismissedRips()
+    {
+        List<RipSlot> dismissed;
+        lock (_ripsLock)
+        {
+            dismissed = _activeRips.Where(r => r.State == RipSlotState.Dismissed).ToList();
+        }
+
+        foreach (var slot in dismissed)
+        {
+            EndRip(slot);
+        }
+
+        if (dismissed.Count > 0)
+        {
+            OnUrlQueueUpdated?.Invoke();
+        }
+    }
+
+    /// <summary>
+    ///     Once nothing is ripping, stops taking restarts and lets go of the failed rips' workers, keeping the first
+    ///     failure in <paramref name="unrestartedFailure"/>.
+    /// </summary>
+    /// <param name="force">Ends them even with a restart or dismissal pending, for when nothing more can start.</param>
+    /// <returns>False if a restart or dismissal is pending, which the loop has to act on first.</returns>
+    private bool TryEndFailedRips(ref ExceptionDispatchInfo? unrestartedFailure, bool force = false)
+    {
+        List<RipSlot> failed;
+        lock (_ripsLock)
+        {
+            if (!force && _activeRips.Any(r => r.State is RipSlotState.RestartRequested or RipSlotState.Dismissed))
+            {
+                return false;
+            }
+
+            _acceptingRestarts = false;
+            failed = _activeRips.Where(r => r.State != RipSlotState.Running).ToList();
+        }
+
+        foreach (var slot in failed)
+        {
+            if (slot.State != RipSlotState.Dismissed)
+            {
+                unrestartedFailure ??= slot.Failure;
+            }
+
+            EndRip(slot);
+        }
+
+        if (failed.Count > 0)
+        {
+            OnUrlQueueUpdated?.Invoke();
+        }
+
+        return true;
     }
 
     /// <summary>
