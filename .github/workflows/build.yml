@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  DOTNET_VERSION: "10.0.x"
+  DOTNET_VERSION: "11.0.x"
   CORE_PROJECT: src/Core/Core.csproj
   GUI_PROJECT: src/Gui/Gui.csproj
   NUGET_ENABLE_ENHANCED_HTTP_RETRY: "true"

@@ -3,7 +3,7 @@
     <PropertyGroup>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <RootNamespace>NicheImageRipper.Core</RootNamespace>
         <Version>5.1.0</Version>
         <AssemblyVersion>$(Version).0</AssemblyVersion>
