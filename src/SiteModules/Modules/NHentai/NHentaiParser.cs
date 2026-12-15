@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using NHentaiApi;
 using NHentaiApi.Models;
 using NHentaiApi.Models.Responses;
@@ -15,6 +17,17 @@ public partial class NHentaiParser : HtmlParser, IHtmlParser
 {
     public static string ParserName => "nhentai";
     public static string[] SupportedUrls { get; } = ["https://nhentai.net"];
+
+    public const string ComicInfoFilename = "ComicInfo.xml";
+    private const int MinPageNumberDigits = 3;
+
+    /// <summary>nhentai's language tags to ISO 639-1 codes; non-languages like "translated" have none.</summary>
+    private static readonly Dictionary<string, string> LanguageCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["japanese"] = "ja", ["english"] = "en", ["chinese"] = "zh", ["korean"] = "ko", ["spanish"] = "es",
+        ["french"] = "fr", ["german"] = "de", ["italian"] = "it", ["portuguese"] = "pt", ["russian"] = "ru",
+        ["polish"] = "pl", ["thai"] = "th", ["vietnamese"] = "vi", ["indonesian"] = "id", ["tagalog"] = "tl",
+    };
 
     // Everything comes from the API
     protected override bool RequiresNavigation => false;
@@ -43,12 +56,101 @@ public partial class NHentaiParser : HtmlParser, IHtmlParser
         var gallery = EnsureSuccess(await client.GetGalleryAsync(galleryId, cancellationToken: cancellationToken),
             $"gallery {galleryId}");
         var cdn = EnsureSuccess(await client.GetCdnConfigAsync(cancellationToken), "CDN servers");
-        var images = GetImageUrls(gallery, cdn).ToStringFileLinkWrapperList();
-        Logger.Debug("Gallery {GalleryId} has {Count} pages", galleryId, images.Count);
+        var imageUrls = GetImageUrls(gallery, cdn);
+        Logger.Debug("Gallery {GalleryId} has {Count} pages", galleryId, imageUrls.Count);
 
-        var dirName = gallery.Title?.English ?? gallery.Title?.Pretty ?? galleryId.ToString();
-        return await RipInfo.FromUrlListAsync(images, dirName, FilenameScheme);
+        // Laid out to be zipped straight into a .cbz: zero-padded page names so readers sort them right, whatever
+        // the filename scheme, plus a ComicInfo.xml carrying the tags
+        var links = imageUrls.Select((url, i) => FileLink.WithFilename(url,
+                                 GetPageFilename(i, imageUrls.Count, url), FilenameScheme.Original))
+                             .ToList();
+        links.Add(FileLink.WithFilename(ToDataUrl(BuildComicInfo(gallery, imageUrls.Count)), ComicInfoFilename,
+            FilenameScheme.Original, linkInfo: LinkInfo.Base64));
+
+        return await RipInfo.FromUrlListAsync(links.ToStringFileLinkWrapperList(), GetTitle(gallery),
+            FilenameScheme.Original);
     }
+
+    private static string GetTitle(Gallery gallery) =>
+        gallery.Title?.English ?? gallery.Title?.Pretty ?? gallery.Id.ToString();
+
+    /// <summary>
+    ///     A page's filename: its 1-based position zero-padded to at least 3 digits, so the pages sort in reading
+    ///     order inside a cbz, plus the extension from its URL.
+    /// </summary>
+    public static string GetPageFilename(int index, int pageCount, string url)
+    {
+        var width = Math.Max(MinPageNumberDigits, pageCount.ToString().Length);
+        return (index + 1).ToString().PadLeft(width, '0') + Path.GetExtension(new Uri(url).AbsolutePath);
+    }
+
+    /// <summary>
+    ///     A <c>ComicInfo.xml</c> (the ComicRack schema cbz readers like Komga and Kavita read) holding the gallery's
+    ///     title, tags, artists, groups, parodies, characters, language, upload date and page sizes.
+    /// </summary>
+    public static string BuildComicInfo(Gallery gallery, int pageCount)
+    {
+        var tags = gallery.Tags.Where(tag => !string.IsNullOrWhiteSpace(tag.Name)).ToList();
+        string? Join(string type)
+        {
+            var names = tags.Where(tag => tag.Type == type).Select(tag => tag.Name!).ToList();
+            return names.Count == 0 ? null : string.Join(", ", names);
+        }
+
+        var categories = tags.Where(tag => tag.Type == "category").Select(tag => tag.Name!).ToList();
+        var language = tags.Where(tag => tag.Type == "language")
+                           .Select(tag => LanguageCodes.GetValueOrDefault(tag.Name!))
+                           .FirstOrDefault(code => code is not null);
+        var uploaded = gallery.UploadDate > 0 ? DateTimeOffset.FromUnixTimeSeconds(gallery.UploadDate) : (DateTimeOffset?)null;
+        var artists = Join("artist");
+        var title = GetTitle(gallery);
+        XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
+
+        // Elements follow the schema's sequence order; empty ones are left out
+        var root = new XElement("ComicInfo",
+            new XAttribute(XNamespace.Xmlns + "xsi", xsi),
+            Element("Title", title),
+            Element("Series", title),
+            Element("Year", uploaded?.Year),
+            Element("Month", uploaded?.Month),
+            Element("Day", uploaded?.Day),
+            Element("Writer", artists),
+            Element("Penciller", artists),
+            Element("Genre", Join("category")),
+            Element("Tags", Join("tag")),
+            Element("Web", $"https://nhentai.net/g/{gallery.Id}/"),
+            Element("PageCount", pageCount),
+            Element("LanguageISO", language),
+            Element("Manga", categories.Any(c => c is "doujinshi" or "manga") ? "YesAndRightToLeft" : null),
+            Element("Characters", Join("character")),
+            Element("Teams", Join("group")),
+            Element("ScanInformation", string.IsNullOrWhiteSpace(gallery.Scanlator) ? null : gallery.Scanlator),
+            Element("SeriesGroup", Join("parody")),
+            Element("AgeRating", "Adults Only 18+"),
+            BuildPages(gallery),
+            Element("LocalizedSeries", gallery.Title?.Japanese));
+        return new XDeclaration("1.0", "utf-8", null) + Environment.NewLine + root;
+    }
+
+    private static XElement? BuildPages(Gallery gallery)
+    {
+        var pages = gallery.Pages
+                           .OrderBy(page => page.Number)
+                           .Where(page => !string.IsNullOrEmpty(page.Path))
+                           .Select((page, i) => new XElement("Page",
+                               new XAttribute("Image", i),
+                               i == 0 ? new XAttribute("Type", "FrontCover") : null,
+                               page.Width > 0 ? new XAttribute("ImageWidth", page.Width) : null,
+                               page.Height > 0 ? new XAttribute("ImageHeight", page.Height) : null))
+                           .ToList();
+        return pages.Count == 0 ? null : new XElement("Pages", pages);
+    }
+
+    private static XElement? Element(string name, object? value) =>
+        value is null || (value is string text && string.IsNullOrWhiteSpace(text)) ? null : new XElement(name, value);
+
+    private static string ToDataUrl(string xml) =>
+        $"data:application/xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(xml))}";
 
     /// <summary>The gallery id in a gallery or reader URL, e.g. <c>https://nhentai.net/g/123456/7/</c>.</summary>
     public static int? GetGalleryId(string url)

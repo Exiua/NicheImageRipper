@@ -37,7 +37,7 @@ public sealed class GuiUserPrompt : IUserPrompt
             ShowInput = true,
             MaskInput = isSecret,
         };
-        await ShowAsync(viewModel, "Input needed", cancellationToken, height: 300);
+        await ShowAsync(viewModel, "Input needed", cancellationToken);
         return viewModel.Confirmed && !string.IsNullOrWhiteSpace(viewModel.Input) ? viewModel.Input.Trim() : null;
     }
 
@@ -46,8 +46,7 @@ public sealed class GuiUserPrompt : IUserPrompt
         return new GuiQrCodePrompt(message, content);
     }
 
-    private static Task ShowAsync(ConfirmationViewModel viewModel, string title, CancellationToken cancellationToken,
-                                  double? height = null)
+    private static Task ShowAsync(ConfirmationViewModel viewModel, string title, CancellationToken cancellationToken)
     {
         return Dispatcher.UIThread.InvokeAsync(async () =>
         {
@@ -56,10 +55,6 @@ public sealed class GuiUserPrompt : IUserPrompt
                 Title = title,
                 DataContext = viewModel,
             };
-            if (height is { } h)
-            {
-                dialog.Height = h;
-            }
 
             await using var registration = cancellationToken.Register(() => Dispatcher.UIThread.Post(dialog.Close));
             var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;

@@ -22,6 +22,16 @@ public partial class ConfirmationWindow : Window
     protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
+        if (!ViewModel.ShowReject)
+        {
+            Grid.SetColumn(AcceptButton, 2);
+        }
+
+        if (ViewModel.ShowInput)
+        {
+            InputBox.Focus();
+        }
+
         if (ViewModel.AutoAcceptAfter is not { } after)
         {
             return;

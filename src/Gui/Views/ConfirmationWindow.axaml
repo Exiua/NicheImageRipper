@@ -3,36 +3,46 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:viewModels="clr-namespace:NicheImageRipper.Gui.ViewModels"
-        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+        mc:Ignorable="d" d:DesignWidth="440"
         x:Class="NicheImageRipper.Gui.Views.ConfirmationWindow"
-        Title="Confirm?"
-        TransparencyLevelHint="AcrylicBlur"
-        ExtendClientAreaToDecorationsHint="True"
+        x:DataType="viewModels:ConfirmationViewModel"
+        Title="Confirm"
         WindowStartupLocation="CenterOwner"
-        Width="400"
-        Height="200"
-        x:DataType="viewModels:ConfirmationViewModel">
-    <Panel>
-        <ExperimentalAcrylicBorder IsHitTestVisible="False">
-            <ExperimentalAcrylicBorder.Material>
-                <ExperimentalAcrylicMaterial
-                    BackgroundSource="Digger"
-                    TintColor="Black"
-                    TintOpacity="1"
-                    MaterialOpacity="0.65" />
-            </ExperimentalAcrylicBorder.Material>
-        </ExperimentalAcrylicBorder>
+        Width="440"
+        MaxHeight="600"
+        SizeToContent="Height"
+        CanResize="False"
+        ShowInTaskbar="False">
 
-        <Grid ColumnDefinitions="*" RowDefinitions="Auto, Auto, Auto, Auto" Margin="50" VerticalAlignment="Center">
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Message}" TextWrapping="Wrap" Margin="0, 0, 0, 50" />
-            <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding CountdownText}" FontSize="24" HorizontalAlignment="Center"
-                       IsVisible="{Binding CountdownText, Converter={x:Static ObjectConverters.IsNotNull}}" Margin="0, -30, 0, 30" />
-            <TextBox Grid.Row="2" Grid.Column="0" Name="InputBox" Text="{Binding Input}" IsVisible="{Binding ShowInput}"
-                     PasswordChar="•" RevealPassword="{Binding !MaskInput}" Margin="0, 0, 0, 30" />
-            <StackPanel Grid.Row="3" Grid.Column="0" Orientation="Horizontal" Spacing="50" HorizontalAlignment="Center">
-                <Button Click="Accept" Content="{Binding AcceptText}" />
-                <Button Click="Reject" Content="{Binding RejectText}" IsVisible="{Binding ShowReject}" />
+    <Design.DataContext>
+        <viewModels:ConfirmationViewModel Message="Are you sure you want to re-rip this URL?&#10;https://example.com/gallery/12345"
+                                          CountdownText="30 s" ShowInput="True" />
+    </Design.DataContext>
+
+    <DockPanel>
+        <!-- Footer: buttons share the width equally, like a Fluent content dialog; a lone button takes the right half -->
+        <Border DockPanel.Dock="Bottom" Padding="24,16"
+                Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
+            <Grid ColumnDefinitions="*,8,*">
+                <Button Name="AcceptButton" Grid.Column="0" Classes="accent" IsDefault="True" Click="Accept" Content="{Binding AcceptText}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <Button Grid.Column="2" IsCancel="True" Click="Reject" Content="{Binding RejectText}"
+                        IsVisible="{Binding ShowReject}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            </Grid>
+        </Border>
+
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="24,20,24,24" Spacing="16">
+                <SelectableTextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+
+                <TextBlock Text="{Binding CountdownText}" FontSize="28" FontWeight="SemiBold"
+                           HorizontalAlignment="Center"
+                           IsVisible="{Binding CountdownText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+                <TextBox Name="InputBox" Text="{Binding Input}" IsVisible="{Binding ShowInput}"
+                         PasswordChar="•" RevealPassword="{Binding !MaskInput}" />
             </StackPanel>
-        </Grid>
-    </Panel>
+        </ScrollViewer>
+    </DockPanel>
 </Window>
