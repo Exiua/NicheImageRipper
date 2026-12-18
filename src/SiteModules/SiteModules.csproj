@@ -9,6 +9,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+      <ProjectReference Include="..\..\lib\FantiaApiClient\src\FantiaApiClient\FantiaApiClient.csproj" />
       <ProjectReference Include="..\..\lib\ImpersonateClient\src\ImpersonateClient\ImpersonateClient.csproj" />
       <ProjectReference Include="..\..\lib\IwaraApiClient\src\IwaraApiClient\IwaraApiClient.csproj" />
       <ProjectReference Include="..\..\lib\MangaDexLibrary\src\MangaDexLibrary\MangaDexLibrary.csproj" />

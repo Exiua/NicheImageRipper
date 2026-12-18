@@ -67,7 +67,7 @@ The [curl-impersonate](https://github.com/lexiforest/curl-impersonate) native li
 | [ImpersonateClient](lib/ImpersonateClient/src/ImpersonateClient) | HTTP client that mimics real browser TLS fingerprints       |
 | [CSWebDriverClient](lib/CSWebDriverClient/src/CSWebDriverClient) | Client for the CSWebDriver service                          |
 | [FlareSolverrIntegration](lib/FlareSolverrIntegration/src/FlareSolverrIntegration) | Client for FlareSolverr                  |
-| [IwaraApiClient](lib/IwaraApiClient/src/IwaraApiClient), [MangaDexLibrary](lib/MangaDexLibrary/src/MangaDexLibrary), [NHentaiApi](lib/NHentaiApi/src/NHentaiApi), [PatreonApiClient](lib/PatreonApiClient/src/PatreonApiClient), [PixivApi](lib/PixivApi/src/PixivApi), [SteamApiClient](lib/SteamApiClient/src/SteamApiClient) | API clients for sites that are ripped through their API |
+| [FantiaApiClient](lib/FantiaApiClient/src/FantiaApiClient), [IwaraApiClient](lib/IwaraApiClient/src/IwaraApiClient), [MangaDexLibrary](lib/MangaDexLibrary/src/MangaDexLibrary), [NHentaiApi](lib/NHentaiApi/src/NHentaiApi), [PatreonApiClient](lib/PatreonApiClient/src/PatreonApiClient), [PixivApi](lib/PixivApi/src/PixivApi), [SteamApiClient](lib/SteamApiClient/src/SteamApiClient) | API clients for sites that are ripped through their API |
 | [test/](test)                                                   | Unit tests and the parser debugging tool                    |
 
 ## Sites Currently Supported:
