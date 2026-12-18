@@ -40,8 +40,11 @@
                            HorizontalAlignment="Center"
                            IsVisible="{Binding CountdownText, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-                <TextBox Name="InputBox" Text="{Binding Input}" IsVisible="{Binding ShowInput}"
+                <TextBox Name="InputBox" Text="{Binding Input}" IsVisible="{Binding ShowSingleLineInput}"
                          PasswordChar="•" RevealPassword="{Binding !MaskInput}" />
+                <TextBox Name="MultilineInputBox" Text="{Binding Input}" IsVisible="{Binding ShowMultilineInput}"
+                         AcceptsReturn="True" AcceptsTab="True" TextWrapping="NoWrap" Height="200"
+                         FontFamily="Consolas,Menlo,monospace" />
             </StackPanel>
         </ScrollViewer>
     </DockPanel>

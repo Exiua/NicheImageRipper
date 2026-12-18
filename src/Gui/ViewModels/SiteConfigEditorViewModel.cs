@@ -292,6 +292,11 @@ public class SiteConfigEntryViewModel : ViewModelBase
     /// <summary>True when the site can be logged in to from here, ahead of a rip.</summary>
     public bool HasLoginHandler => _loginHandler is not null;
 
+    public string LogInLabel => _loginHandler?.LogInLabel ?? "";
+    public string LogInTip => _loginHandler?.LogInTip ?? "";
+    public string LogOutLabel => _loginHandler?.LogOutLabel ?? "";
+    public string LogOutTip => _loginHandler?.LogOutTip ?? "";
+
     public string LoginStatus
     {
         get;

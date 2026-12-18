@@ -43,4 +43,17 @@ public interface ISiteLoginHandler
 
     /// <summary>Ends the current login, if any, so the next one starts over. Returns the new status.</summary>
     Task<string> LogoutAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>The GUI's label for <see cref="LoginAsync"/>'s button.</summary>
+    string LogInLabel => "Log in";
+
+    /// <summary>The GUI's tooltip for <see cref="LoginAsync"/>'s button.</summary>
+    string LogInTip => "Log in now with the values below (they don't need saving first), instead of being asked " +
+                       "during a rip. A saved session that still works is reused";
+
+    /// <summary>The GUI's label for <see cref="LogoutAsync"/>'s button.</summary>
+    string LogOutLabel => "Log out";
+
+    /// <summary>The GUI's tooltip for <see cref="LogoutAsync"/>'s button.</summary>
+    string LogOutTip => "End the saved session, so the next login starts over (e.g. to switch accounts)";
 }

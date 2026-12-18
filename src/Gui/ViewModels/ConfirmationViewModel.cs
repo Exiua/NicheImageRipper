@@ -19,6 +19,14 @@ public class ConfirmationViewModel : ViewModelBase
     /// <summary>Masks the text box, e.g. for a password.</summary>
     public bool MaskInput { get; set; }
 
+    /// <summary>Makes the text box a tall one that keeps line breaks and tabs, e.g. for a pasted file.</summary>
+    public bool MultilineInput { get; set; }
+
+    /// <summary>The single-line text box; <see cref="MultilineInput"/> shows a different one.</summary>
+    public bool ShowSingleLineInput => ShowInput && !MultilineInput;
+
+    public bool ShowMultilineInput => ShowInput && MultilineInput;
+
     public string Input { get; set; } = "";
 
     /// <summary>Accepts on its own after this long unless the user answers first; the time left is shown.</summary>

@@ -42,6 +42,20 @@ public sealed class GuiUserPrompt : IUserPrompt
         return viewModel.Confirmed && !string.IsNullOrWhiteSpace(viewModel.Input) ? viewModel.Input.Trim() : null;
     }
 
+    public async Task<string?> AskForTextAsync(string message, CancellationToken cancellationToken = default)
+    {
+        var viewModel = new ConfirmationViewModel
+        {
+            Message = message,
+            AcceptText = "OK",
+            RejectText = "Cancel",
+            ShowInput = true,
+            MultilineInput = true,
+        };
+        await ShowAsync(viewModel, "Input needed", cancellationToken);
+        return viewModel.Confirmed && !string.IsNullOrWhiteSpace(viewModel.Input) ? viewModel.Input.Trim() : null;
+    }
+
     public IQrCodePrompt ShowQrCode(string message, string content)
     {
         return new GuiQrCodePrompt(message, content);

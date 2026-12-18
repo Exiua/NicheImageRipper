@@ -29,7 +29,7 @@ public partial class ConfirmationWindow : Window
 
         if (ViewModel.ShowInput)
         {
-            InputBox.Focus();
+            (ViewModel.MultilineInput ? MultilineInputBox : InputBox).Focus();
         }
 
         if (ViewModel.AutoAcceptAfter is not { } after)

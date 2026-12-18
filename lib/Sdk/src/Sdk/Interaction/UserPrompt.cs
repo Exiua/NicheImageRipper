@@ -20,6 +20,13 @@ public interface IUserPrompt
                                    CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
 
     /// <summary>
+    ///     Like <see cref="AskForInputAsync"/>, but for a block of text that can span lines (e.g. a pasted file).
+    ///     Hosts without a multi-line input fall back to a single line.
+    /// </summary>
+    Task<string?> AskForTextAsync(string message, CancellationToken cancellationToken = default) =>
+        AskForInputAsync(message, cancellationToken: cancellationToken);
+
+    /// <summary>
     ///     Shows <paramref name="content"/> as a QR code for the user to scan (e.g. to log in), with
     ///     <paramref name="message"/>, until the returned prompt is disposed. Returns immediately; null if this host can't
     ///     show one.

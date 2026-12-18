@@ -15,9 +15,10 @@ using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 namespace NicheImageRipper.SiteModules.Modules.Youtube;
 
 public class YoutubeParser : HtmlParser, IHtmlParser, INormalizingHtmlParser, IUpdatableHtmlParser,
-                             ICustomSettingsHtmlParser
+                             ICustomSettingsHtmlParser, IInteractiveLoginHtmlParser
 {
     public static string ParserName => "youtube";
+    public static ISiteLoginHandler LoginHandler { get; } = new YoutubeCookiesLoginHandler();
     public static string[] SupportedUrls => ["https://www.youtube.com/"];
     public static Type CustomSettingsType => typeof(YoutubeSettings);
     protected override bool RequiresNavigation => false;

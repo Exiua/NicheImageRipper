@@ -844,6 +844,7 @@ public partial class NicheImageRipper
         var ripper = slot.Ripper;
         // Read once so a settings change mid-rip can't move the last attempt out from under the loop
         var maxAttempts = Config.GetMaxAttempts();
+        var lastFailedIndex = -1;
         try
         {
             for (var retry = 0; retry < maxAttempts; retry++)
@@ -874,6 +875,17 @@ public partial class NicheImageRipper
                 }
                 catch (Exception e)
                 {
+                    // A long rip that got further than last time isn't stuck, so don't let failures hours apart
+                    // add up to a give-up; only repeated failures at the same file use up the attempts
+                    var failedAt = ripper.CurrentIndex;
+                    if (failedAt > lastFailedIndex && lastFailedIndex >= 0)
+                    {
+                        Logger.Debug("Rip progressed from file {Previous} to {Current} since the last failure, resetting attempts",
+                            lastFailedIndex, failedAt);
+                        retry = 0;
+                    }
+
+                    lastFailedIndex = failedAt;
                     if (retry == maxAttempts - 1)
                     {
                         _lastException = e;

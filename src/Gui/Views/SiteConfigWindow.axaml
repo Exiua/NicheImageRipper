@@ -149,9 +149,9 @@
                             </TextBlock.Styles>
                         </TextBlock>
                         <Button Grid.Column="1" Margin="10,0,0,0" Command="{Binding LogInCommand}"
-                                ToolTip.Tip="Log in now with the values below (they don't need saving first), instead of being asked during a rip. A saved session that still works is reused">Log in</Button>
+                                Content="{Binding LogInLabel}" ToolTip.Tip="{Binding LogInTip}" />
                         <Button Grid.Column="2" Margin="5,0,0,0" Command="{Binding LogOutCommand}"
-                                ToolTip.Tip="End the saved session, so the next login starts over (e.g. to switch accounts)">Log out</Button>
+                                Content="{Binding LogOutLabel}" ToolTip.Tip="{Binding LogOutTip}" />
                     </Grid>
                 </Border>
 
