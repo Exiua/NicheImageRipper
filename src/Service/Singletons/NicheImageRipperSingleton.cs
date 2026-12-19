@@ -337,6 +337,14 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
             existingConfig.SkipRules = config.SkipRules;
         }
 
+        if (config.FfmpegSource is not null || config.FfmpegPath is not null)
+        {
+            existingConfig.FfmpegSource = config.FfmpegSource ?? existingConfig.FfmpegSource;
+            existingConfig.FfmpegPath = config.FfmpegPath ?? existingConfig.FfmpegPath;
+            // Re-check now (downloading if needed) rather than at the next video
+            NicheImageRipper.Sdk.Utility.FfmpegProvider.EnsureInBackground();
+        }
+
         if (config.Sites is not null)
         {
             // Edit a copy and swap it in: rips in progress may be reading the current dictionary

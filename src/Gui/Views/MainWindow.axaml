@@ -347,7 +347,7 @@
                         <ScrollViewer>
                             <StackPanel MaxWidth="640" HorizontalAlignment="Left">
                                 <TextBlock Classes="section" Text="Downloading" />
-                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
                                     <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="Save location" />
                                     <TextBlock Grid.Row="0" Grid.Column="1" Classes="value" Text="{Binding SavePath}"
                                                TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SavePath}" />
@@ -393,6 +393,18 @@
                                     <TextBlock Grid.Row="10" Grid.Column="0" Classes="label" Text="Run post-process script" />
                                     <ToggleSwitch Grid.Row="10" Grid.Column="1" Classes="value" IsChecked="{Binding RunPostProcessScript}"
                                                   ToolTip.Tip="Runs each site's post-process script (set under Sites) after a rip completes" />
+                                    <TextBlock Grid.Row="11" Grid.Column="0" Classes="label" Text="ffmpeg" />
+                                    <ComboBox Grid.Row="11" Grid.Column="1" Classes="value" MinWidth="200"
+                                              ItemsSource="{Binding FfmpegSources}" SelectedItem="{Binding FfmpegSource}"
+                                              ToolTip.Tip="Where the ffmpeg used for streamed (HLS) videos and yt-dlp comes from: System uses one you've installed (the path below, or PATH if blank), Download fetches a copy into the app's tools folder, Auto uses PATH if ffmpeg is there and downloads otherwise" />
+                                    <TextBlock Grid.Row="12" Grid.Column="0" Classes="label" Text="ffmpeg path" />
+                                    <TextBox Grid.Row="12" Grid.Column="1" Classes="value"
+                                             Text="{Binding FfmpegPath, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding IsFfmpegPathEditable}"
+                                             PlaceholderText="Blank to use the ffmpeg on PATH"
+                                             ToolTip.Tip="For the System source: the ffmpeg executable, or the folder it's in. Blank finds it on PATH" />
+                                    <Button Grid.Row="12" Grid.Column="2" Classes="value" Margin="8,6,0,6" Click="SelectFfmpeg"
+                                            IsEnabled="{Binding IsFfmpegPathEditable}"
+                                            ToolTip.Tip="Pick the ffmpeg executable">Browse</Button>
                                 </Grid>
                             </StackPanel>
                         </ScrollViewer>

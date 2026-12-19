@@ -459,6 +459,27 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         set => SetSetting(ref field, value, v => RipperSettings.CSWebDriverUri = v);
     } = "";
 
+    public FfmpegSource[] FfmpegSources { get; } = Enum.GetValues<FfmpegSource>();
+
+    public FfmpegSource FfmpegSource
+    {
+        get;
+        set
+        {
+            SetSetting(ref field, value, v => RipperSettings.FfmpegSource = v);
+            this.RaisePropertyChanged(nameof(IsFfmpegPathEditable));
+        }
+    }
+
+    public string FfmpegPath
+    {
+        get;
+        set => SetSetting(ref field, value, v => RipperSettings.FfmpegPath = v);
+    } = "";
+
+    /// <summary>The path only matters for the System source.</summary>
+    public bool IsFfmpegPathEditable => FfmpegSource == FfmpegSource.System;
+
     public int SiteConfigCount
     {
         get;
@@ -664,6 +685,8 @@ public abstract class MainWindowViewModelBase : ViewModelBase
             FlareSolverrUri = RipperSettings.FlareSolverrUri;
             CloseFlareSolverrSession = RipperSettings.CloseFlareSolverrSession;
             CSWebDriverUri = RipperSettings.CSWebDriverUri;
+            FfmpegSource = RipperSettings.FfmpegSource;
+            FfmpegPath = RipperSettings.FfmpegPath;
             SiteConfigCount = RipperSettings.Sites.Count;
             SkipRuleCount = RipperSettings.SkipRules.Count;
         }

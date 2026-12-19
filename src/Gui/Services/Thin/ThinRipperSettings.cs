@@ -155,6 +155,19 @@ public class ThinRipperSettings : IRipperSettings
             v => new Config { CSWebDriverUri = v });
     }
 
+    public FfmpegSource FfmpegSource
+    {
+        get => _config.FfmpegSource;
+        set => Set(_config.FfmpegSource, value, v => _config.FfmpegSource = v,
+            v => new Config { FfmpegSource = v });
+    }
+
+    public string FfmpegPath
+    {
+        get => _config.FfmpegPath;
+        set => Set(_config.FfmpegPath, value, v => _config.FfmpegPath = v, v => new Config { FfmpegPath = v });
+    }
+
     public IReadOnlyDictionary<string, SiteConfig> Sites => _config.Sites;
 
     public void SetSites(IReadOnlyDictionary<string, SiteConfig> sites)

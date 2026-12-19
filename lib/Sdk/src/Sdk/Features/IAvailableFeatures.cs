@@ -17,4 +17,10 @@ public interface IAvailableFeatures
     /// Returns the cached availability for <paramref name="key"/>, or false if it has never been checked.
     /// </summary>
     bool HasFeature(string key);
+
+    /// <summary>
+    ///     Records <paramref name="key"/>'s availability, replacing any cached result. For features whose availability
+    ///     can change while the app runs (e.g. ffmpeg once it's downloaded or its setting changes).
+    /// </summary>
+    void SetFeature(string key, bool available);
 }

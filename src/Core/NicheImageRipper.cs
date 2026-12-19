@@ -162,6 +162,13 @@ public partial class NicheImageRipper : IDisposable
         Console.InputEncoding = Encoding.UTF8;
     }
 
+    public NicheImageRipper()
+    {
+        // Here rather than in the static constructor: the thin GUI reads statics (e.g. Version) but rips nothing
+        // locally, so it must not look for or download ffmpeg
+        FfmpegProvider.EnsureInBackground();
+    }
+
     public void LoadUrls(List<string> loadedUrls)
     {
         foreach (var url in loadedUrls)

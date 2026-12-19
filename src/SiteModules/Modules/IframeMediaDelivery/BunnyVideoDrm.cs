@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Web;
 using NicheImageRipper.Sdk.Common.ExtensionMethods;
+using NicheImageRipper.Sdk.Utility;
 using Serilog;
 
 namespace NicheImageRipper.SiteModules.Modules.IframeMediaDelivery;
@@ -222,7 +223,9 @@ public partial class BunnyVideoDrm
             CreateNoWindow = true
         };
 
-        foreach (var argument in BuildArguments(url))
+        var arguments = new List<string>(await YtDlpRunner.FfmpegLocationArgsAsync(cancellationToken));
+        arguments.AddRange(BuildArguments(url));
+        foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
         }

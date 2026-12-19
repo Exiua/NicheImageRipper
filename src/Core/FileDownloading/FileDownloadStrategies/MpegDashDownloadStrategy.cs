@@ -15,7 +15,10 @@ public sealed class MpegDashDownloadStrategy : IFileDownloadStrategy
     {
         var parent = Directory.GetParent(imagePath)!.FullName;
         var filename = Path.GetFileName(imagePath);
-        var cmd = new[] { "-P", parent, "-o", filename, "--", link.Url };
+        string[] cmd =
+        [
+            "-P", parent, "-o", filename, ..await YtDlpRunner.FfmpegLocationArgsAsync(cancellationToken), "--", link.Url,
+        ];
         var (exitCode, _, _) = await ProcessRunner.RunSubprocess("yt-dlp", cmd,
             startMessage: "Starting youtube-dl download", endMessage: "youtube-dl download finished",
             cancellationToken: cancellationToken);

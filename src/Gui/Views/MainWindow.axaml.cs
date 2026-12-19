@@ -290,6 +290,32 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
         }
     }
 
+    private async void SelectFfmpeg(object? sender, RoutedEventArgs routedEventArgs)
+    {
+        try
+        {
+            var currentDirectory = System.IO.Path.GetDirectoryName(ViewModel!.FfmpegPath);
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Select ffmpeg",
+                AllowMultiple = false,
+                SuggestedStartLocation = string.IsNullOrEmpty(currentDirectory)
+                    ? null
+                    : await StorageProvider.TryGetFolderFromPathAsync(currentDirectory),
+            });
+            if (files.Count == 0)
+            {
+                return;
+            }
+
+            ViewModel!.FfmpegPath = files[0].TryGetLocalPath() ?? Uri.UnescapeDataString(files[0].Path.AbsolutePath);
+        }
+        catch (Exception e)
+        {
+            _logger.LogError(e, "Failed to open file picker");
+        }
+    }
+
     private async void PreviousHistoryPage(object? sender, RoutedEventArgs e)
     {
         try

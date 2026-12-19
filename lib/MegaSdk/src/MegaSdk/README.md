@@ -37,7 +37,7 @@ are cancelled in the SDK.
 ## Native Library
 
 The native library isn't committed. Build it from `native/` against the MEGA SDK, which is the `native/sdk`
-submodule (pinned to a release, currently v10.22.0). The SDK's dependencies come from
+submodule (pinned to a release, currently v10.23.0). The SDK's dependencies come from
 [vcpkg](https://github.com/microsoft/vcpkg), using the SDK's own `vcpkg.json`. Features that aren't needed for
 downloading (sync, chat, thumbnails, media metadata) are turned off, so FreeImage, FFmpeg, PDFium and so on aren't
 built.
@@ -50,8 +50,8 @@ e.g. `C:\dev\vcpkg` and `C:\dev\build-megasdk`:
 git submodule update --init lib/MegaSdk/native/sdk
 git clone https://github.com/microsoft/vcpkg C:\dev\vcpkg
 # Check out the SDK's builtin-baseline (lib/MegaSdk/native/sdk/vcpkg.json), which its overlay ports are written
-# against. It's ef7dbf94b9198bc58f45951adcf1f041fcbc5ea0 for v10.22.0.
-git -C C:\dev\vcpkg checkout ef7dbf94b9198bc58f45951adcf1f041fcbc5ea0
+# against. It's 9e593bb18ea69cc5095e012465dcd675a822ed0d for v10.23.0.
+git -C C:\dev\vcpkg checkout 9e593bb18ea69cc5095e012465dcd675a822ed0d
 
 cmake -S lib\MegaSdk\native -B C:\dev\build-megasdk -G "Visual Studio 17 2022" -A x64 -DVCPKG_ROOT=C:/dev/vcpkg
 cmake --build C:\dev\build-megasdk --config Release --target megasdk

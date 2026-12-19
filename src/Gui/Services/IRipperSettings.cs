@@ -31,6 +31,10 @@ public interface IRipperSettings : IAsyncInitialization
     public string FlareSolverrUri { get; set; }
     public bool CloseFlareSolverrSession { get; set; }
     public string CSWebDriverUri { get; set; }
+    /// <summary>Where ffmpeg comes from; changing it (or <see cref="FfmpegPath"/>) re-checks, downloading if needed.</summary>
+    public FfmpegSource FfmpegSource { get; set; }
+    /// <summary>The ffmpeg executable or its folder, for the System source; empty means PATH.</summary>
+    public string FfmpegPath { get; set; }
 
     /// <summary>Current per-site configs keyed by parser name. Treat as read-only; use <see cref="SetSites"/>.</summary>
     public IReadOnlyDictionary<string, SiteConfig> Sites { get; }

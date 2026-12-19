@@ -9,6 +9,7 @@ using NicheImageRipper.Sdk.Configuration;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Enums;
 using NicheImageRipper.Sdk.SiteParsing;
+using NicheImageRipper.Sdk.Utility;
 using NicheImageRipper.Core.SiteParsing;
 
 namespace NicheImageRipper.Gui.Services.Full;
@@ -129,6 +130,26 @@ public class FullRipperSettings : IRipperSettings
     {
         get => Config.CSWebDriverUri;
         set => Config.CSWebDriverUri = value;
+    }
+
+    public FfmpegSource FfmpegSource
+    {
+        get => Config.FfmpegSource;
+        set
+        {
+            Config.FfmpegSource = value;
+            FfmpegProvider.EnsureInBackground();
+        }
+    }
+
+    public string FfmpegPath
+    {
+        get => Config.FfmpegPath;
+        set
+        {
+            Config.FfmpegPath = value;
+            FfmpegProvider.EnsureInBackground();
+        }
     }
 
     public IReadOnlyDictionary<string, SiteConfig> Sites => Config.Sites;

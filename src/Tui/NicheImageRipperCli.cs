@@ -68,10 +68,8 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
 
     private void WarnMissingFeatures()
     {
-        if (!AvailableFeatures.HasFeature(FeatureKeys.Ffmpeg))
-        {
-            Logger.Warning("ffmpeg not found. Some functionality may be limited.");
-        }
+        // ffmpeg isn't checked here: FfmpegProvider resolves it in the background at startup (downloading it on
+        // first run) and logs whether it's available
 
         if (!AvailableFeatures.HasFeature(FeatureKeys.YtDlp))
         {
@@ -289,6 +287,36 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
 
         cmd.Subcommands.Add(savePathCmd);
         cmd.Subcommands.Add(postDownloadCmd);
+        cmd.Subcommands.Add(BuildFfmpegConfigCommand());
+        return cmd;
+    }
+
+    private static Command BuildFfmpegConfigCommand()
+    {
+        var sourceArg = new Argument<FfmpegSource?>("source") { Arity = ArgumentArity.ZeroOrOne };
+        sourceArg.Description = string.Join(", ", Enum.GetNames<FfmpegSource>());
+        var pathArg = new Argument<string?>("path") { Arity = ArgumentArity.ZeroOrOne };
+        pathArg.Description = "With System: the ffmpeg executable or its folder; omit to use PATH";
+        var cmd = new Command("ffmpeg",
+            "Get or set where ffmpeg comes from: Auto (PATH, else download), System (PATH or a path), or Download")
+        {
+            sourceArg, pathArg,
+        };
+        cmd.SetAction(async (parseResult, cancellationToken) =>
+        {
+            var config = Config;
+            var source = parseResult.GetValue(sourceArg);
+            if (source is not null)
+            {
+                config.FfmpegSource = source.Value;
+                config.FfmpegPath = parseResult.GetValue(pathArg) ?? "";
+            }
+
+            var path = await FfmpegProvider.GetPathAsync(cancellationToken);
+            var pathSetting = config.FfmpegPath == "" ? "" : $" ({config.FfmpegPath})";
+            TuiOutput.Write($"ffmpeg source: {config.FfmpegSource}{pathSetting}; using {path ?? "none (not available)"}",
+                path is null ? LogEventLevel.Warning : LogEventLevel.Information);
+        });
         return cmd;
     }
 

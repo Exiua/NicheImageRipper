@@ -86,7 +86,7 @@ public static class ProcessRunner
     /// <summary>
     /// Probes whether <paramref name="executable"/> can be launched at all, by starting it with
     /// <paramref name="arguments"/> and waiting for it to exit. Used as the detector for
-    /// subprocess-backed <see cref="IAvailableFeatures"/> keys (ffmpeg, yt-dlp, steamcmd).
+    /// subprocess-backed <see cref="IAvailableFeatures"/> keys (yt-dlp, steamcmd).
     /// </summary>
     public static bool CheckForProcess(string filename, string arguments)
     {
@@ -120,17 +120,13 @@ public static class ProcessRunner
         string startMessage = "Starting ffmpeg download", string endMessage = "Ffmpeg download finished",
         bool displayOutput = false, CancellationToken cancellationToken = default)
     {
-        var available = AvailableFeatureManager.AvailableFeatures.HasFeature(
-            FeatureKeys.Ffmpeg, () => CheckForProcess("ffmpeg", "-version"));
-        if (!available)
-        {
-            throw new FeatureNotAvailableException(FeatureKeys.Ffmpeg);
-        }
+        var ffmpeg = await FfmpegProvider.GetPathAsync(cancellationToken)
+                     ?? throw new FeatureNotAvailableException(FeatureKeys.Ffmpeg);
 
         cmd = !displayOutput ? ["-loglevel", "quiet", "-y", ..cmd] : ["-y", ..cmd];
 
         Logger.Debug("ffmpeg {cmd}", string.Join(" ", cmd));
-        var (exitCode, _, _) = await RunSubprocess("ffmpeg", cmd, captureError: displayOutput,
+        var (exitCode, _, _) = await RunSubprocess(ffmpeg, cmd, captureError: displayOutput,
             startMessage: startMessage, endMessage: endMessage, cancellationToken: cancellationToken);
         if (exitCode != 0)
         {

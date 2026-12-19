@@ -50,6 +50,15 @@ public class GeneralConfig
     public string CSWebDriverUri { get; set; } = "";
     public bool SaveUnfinishedUrls { get; set; } = true;
 
+    /// <summary>Where ffmpeg comes from. Auto (a config that predates this setting) decides on first run.</summary>
+    public FfmpegSource FfmpegSource { get; set; } = FfmpegSource.Auto;
+
+    /// <summary>
+    ///     The ffmpeg executable, or the folder holding it, used when <see cref="FfmpegSource"/> is System. Blank means
+    ///     find it on PATH.
+    /// </summary>
+    public string FfmpegPath { get; set; } = "";
+
     /// <summary>
     ///     User-defined rules for skipping downloads that fail with an HTTP error. Replace the whole list rather than
     ///     mutating it: rips in progress read it on each failure.

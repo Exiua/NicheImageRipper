@@ -24,6 +24,16 @@ public static class YtDlpRunner
     }
 
     /// <summary>
+    ///     <c>--ffmpeg-location</c> pointing yt-dlp at the ffmpeg <see cref="FfmpegProvider"/> picked (it merges
+    ///     separate video and audio streams with it), or nothing if there's none, leaving yt-dlp to its own lookup.
+    /// </summary>
+    public static async Task<string[]> FfmpegLocationArgsAsync(CancellationToken cancellationToken = default)
+    {
+        var ffmpeg = await FfmpegProvider.GetPathAsync(cancellationToken);
+        return ffmpeg is null ? [] : ["--ffmpeg-location", ffmpeg];
+    }
+
+    /// <summary>
     ///     Runs yt-dlp against the given link once with <paramref name="extraArgs"/> added before the URL, returning
     ///     the exit code and captured output so the caller can decide whether/how to retry. yt-dlp writes its
     ///     <c>ERROR:</c> lines to stderr.
@@ -47,6 +57,7 @@ public static class YtDlpRunner
             cmd.AddRange(["--add-headers", $"Referer:{link.Referer}"]);
         }
 
+        cmd.AddRange(await FfmpegLocationArgsAsync(cancellationToken));
         cmd.AddRange(extraArgs);
         cmd.AddRange(["--", link.Url]);
 

@@ -35,6 +35,10 @@ public class Config : IValidatableObject
     public bool? CloseFlareSolverrSession { get; set; }
     public string? CSWebDriverUri { get; set; }
     public bool? SaveUnfinishedUrls { get; set; }
+    /// <summary>Where the service's ffmpeg comes from; switching to Download (or Auto) starts the download.</summary>
+    public FfmpegSource? FfmpegSource { get; set; }
+    /// <summary>The ffmpeg executable or its folder, for the System source; empty means PATH.</summary>
+    public string? FfmpegPath { get; set; }
 
     /// <summary>Replaces all skip rules.</summary>
     public List<SkipRule>? SkipRules { get; set; }

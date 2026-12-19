@@ -22,7 +22,7 @@ The native library isn't committed. Put `libcurl-impersonate` (`.dll`, `.so` or 
 for example `runtimes/win-x64/native/`. It's copied to the output and loaded from there. A CA bundle
 (`Resources/cacert.pem`) is embedded for certificate checks.
 
-curl-impersonate is the `native/curl-impersonate` submodule, pinned to a release (currently v2.3.2). The release
+curl-impersonate is the `native/curl-impersonate` submodule, pinned to a release (currently v2.4.2). The release
 workflow builds it for each platform with curl-impersonate's own scripts. Its dependencies are linked statically, so
 the library is a single file. To build it locally, from the submodule (`git submodule update --init
 lib/ImpersonateClient/native/curl-impersonate`):

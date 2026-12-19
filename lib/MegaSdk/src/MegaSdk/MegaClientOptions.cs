@@ -3,7 +3,7 @@ namespace MegaSdk;
 public sealed class MegaClientOptions
 {
     /// <summary>
-    ///     MEGA app key. Not needed: the SDK (v10.22.0, see native/sdk) ignores it, and MEGA no longer issues them.
+    ///     MEGA app key. Not needed: the SDK (v10.23.0, see native/sdk) ignores it, and MEGA no longer issues them.
     /// </summary>
     public string? AppKey { get; init; }
 
