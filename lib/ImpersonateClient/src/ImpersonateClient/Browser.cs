@@ -185,14 +185,14 @@ public static class BrowserExtensions
             "firefox155" => Browser.Firefox155,
             "tor145" => Browser.Tor145,
             // Normalize aliases
-            "chrome" => Browser.Chrome142,
+            "chrome" => Browser.Chrome152,
             "edge" => Browser.Edge101,
-            "safari" => Browser.Safari2601,
-            "safari_ios" => Browser.Safari260Ios,
-            "safari_beta" => Browser.Safari2601,
-            "safari_ios_beta" => Browser.Safari260Ios,
+            "safari" => Browser.Safari270,
+            "safari_ios" => Browser.Safari270Ios,
+            "safari_beta" => Browser.Safari270,
+            "safari_ios_beta" => Browser.Safari270Ios,
             "chrome_android" => Browser.Chrome131Android,
-            "firefox" => Browser.Firefox147,
+            "firefox" => Browser.Firefox155,
             "tor" => Browser.Tor145,
             _ => throw new ArgumentOutOfRangeException(nameof(browserString), browserString, null)
         };
