@@ -47,13 +47,16 @@ public class StateController(ILogger<StateController> logger, INicheImageRipperS
         return Ok(await nicheImageRipperSingleton.SkipCurrentFile(url, CancellationToken.None));
     }
 
-    /// <summary>Starts a failed rip again where it stopped, while the other rips are still going.</summary>
+    /// <summary>
+    ///     Starts a failed rip again where it stopped, while the other rips are still going. With
+    ///     <paramref name="cleanStart"/>, rips it from scratch instead, deleting its download folder and saved progress.
+    /// </summary>
     /// <returns>False if no rip of <paramref name="url"/> is waiting for a restart.</returns>
     [HttpPost("restart")]
-    public ActionResult<bool> RestartRip([FromQuery] string url)
+    public ActionResult<bool> RestartRip([FromQuery] string url, [FromQuery] bool cleanStart = false)
     {
-        logger.LogInformation("Restarting {Url}", url);
-        return Ok(nicheImageRipperSingleton.RestartRip(url));
+        logger.LogInformation(cleanStart ? "Restarting {Url} from scratch" : "Restarting {Url}", url);
+        return Ok(nicheImageRipperSingleton.RestartRip(url, cleanStart));
     }
 
     [HttpGet("paused")]
@@ -78,13 +81,5 @@ public class StateController(ILogger<StateController> logger, INicheImageRipperS
         logger.LogInformation("Clearing cache");
         nicheImageRipperSingleton.ClearCache();
         return Ok();
-    }
-
-    /// <summary>Clears what earlier rips of the URL at the head of the queue left behind. Doesn't start ripping.</summary>
-    [HttpPost("clean-start")]
-    public ActionResult<CleanStartResult> PrepareCleanStart()
-    {
-        logger.LogInformation("Preparing a clean start");
-        return Ok(nicheImageRipperSingleton.PrepareCleanStart());
     }
 }

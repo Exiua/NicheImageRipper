@@ -298,35 +298,12 @@ public partial class NicheImageRipper : IDisposable
     }
 
     /// <summary>
-    ///     Gets the URL at the head of the queue ready to be ripped from scratch by the next <see cref="Rip"/>. If it was
-    ///     ripped before or a rip of it was left unfinished, its resume position, rip state, partial save, gallery update
-    ///     state, cached links and its site's parser cache are cleared, and its download folder is deleted once the rip
-    ///     has parsed it. Otherwise nothing is changed, and it's ripped normally. Doesn't start the rip.
+    ///     Clears everything saved from previous rips of <paramref name="url"/>: its resume position, rip state,
+    ///     partial save, gallery update state, cached links and its site's parser cache. Its download folder is left
+    ///     for the ripper's <see cref="FileRipper.CleanStartUrl"/> to delete once it knows the folder's name.
     /// </summary>
-    public CleanStartResult PrepareCleanStart()
+    private void ClearPreviousRip(string url)
     {
-        if (IsRipping)
-        {
-            return new CleanStartResult(CleanStartOutcome.Busy, CurrentUrl);
-        }
-
-        string url;
-        lock (_urlQueueLock)
-        {
-            if (UrlQueue.Count == 0)
-            {
-                return new CleanStartResult(CleanStartOutcome.QueueEmpty, null);
-            }
-
-            url = UrlQueue[0];
-        }
-
-        if (!HasPreviousRip(url))
-        {
-            Logger.Information("Nothing saved from a previous rip of {Url:l}; ripping it normally", url);
-            return new CleanStartResult(CleanStartOutcome.NoPreviousRip, url);
-        }
-
         Logger.Information("Clearing everything saved from previous rips of {Url:l} for a clean start", url);
         FileRipper.ClearSavedState(url);
         PartialSaves.PartialSaveManager.Instance.RemovePartialSave(url);
@@ -336,20 +313,6 @@ public partial class NicheImageRipper : IDisposable
         {
             CacheClearing.ClearFor(parserType);
         }
-
-        _cleanStartUrl = url;
-        return new CleanStartResult(CleanStartOutcome.Cleaned, url);
-    }
-
-    /// <summary>Whether <paramref name="url"/> was ripped before, or a rip of it left anything behind to resume from.</summary>
-    private bool HasPreviousRip(string url)
-    {
-        return HistoryDb.GetHistoryByUrl(url) is not null ||
-               GetCurrentRipFiles().Url == url || // the last rip, stopped part way
-               FileRipper.HasSavedPosition(url) ||
-               PartialSaves.PartialSaveManager.Instance.GetPartialSave(url) is not null ||
-               GalleryUpdates.GalleryStateManager.Instance.GetState(url) is not null ||
-               Sdk.Managers.TimeSensitiveParserStateManager.Instance.HasLinks(url);
     }
 
     public static List<string> GetSupportedSites()

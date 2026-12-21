@@ -45,7 +45,7 @@ public interface IBackendConnector : IAsyncInitialization
     public Task<bool> PauseAsync(CancellationToken cancellationToken = default);
     public Task<bool> ResumeAsync(CancellationToken cancellationToken = default);
     public Task<bool> SkipCurrentFileAsync(string? url = null, CancellationToken cancellationToken = default);
-    public Task<bool> RestartRipAsync(string url, CancellationToken cancellationToken = default);
+    public Task<bool> RestartRipAsync(string url, bool cleanStart = false, CancellationToken cancellationToken = default);
     public Task<bool> GetPausedStateAsync(CancellationToken cancellationToken = default);
     public Task<bool> GetIsRippingStateAsync(CancellationToken cancellationToken = default);
 
@@ -74,6 +74,5 @@ public interface IBackendConnector : IAsyncInitialization
     public Task<Version> GetCurrentVersionAsync(CancellationToken cancellationToken = default);
     public Task<UpdateCheckResponse> CheckForUpdateAsync(CancellationToken cancellationToken = default);
     public Task ClearCacheAsync(CancellationToken cancellationToken = default);
-    public Task<CleanStartResult> PrepareCleanStartAsync(CancellationToken cancellationToken = default);
     public Task SaveStateAsync(CancellationToken cancellationToken = default);
 }

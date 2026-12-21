@@ -44,9 +44,11 @@ public interface IRipperClient : IAsyncInitialization, IDisposable
     public Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default);
     /// <summary>
     ///     Starts <paramref name="url"/>'s failed rip again where it stopped. Works while other rips are still going.
+    ///     With <paramref name="cleanStart"/>, rips it from scratch instead: its download folder and saved progress are
+    ///     deleted first.
     /// </summary>
     /// <returns>False if no rip of <paramref name="url"/> is waiting for a restart.</returns>
-    public Task<bool> RestartRip(string url, CancellationToken cancellationToken = default);
+    public Task<bool> RestartRip(string url, bool cleanStart = false, CancellationToken cancellationToken = default);
     public Task<IEnumerable<string>> GetUrlQueue(CancellationToken cancellationToken = default);
     public Task<int> GetUrlQueueCount(CancellationToken cancellationToken = default);
     /// <returns>URL being ripped (the one that started first when several are), or null when idle</returns>
@@ -71,11 +73,6 @@ public interface IRipperClient : IAsyncInitialization, IDisposable
     public Task<UpdateCheckResponse> CheckForUpdate(CancellationToken cancellationToken = default);
     public Task<List<HistoryEntry>> GetHistoryPage(int start, int offset, HistoryFilter? filter = null, CancellationToken cancellationToken = default);
     public Task ClearCache(CancellationToken cancellationToken = default);
-    /// <summary>
-    ///     Clears what earlier rips of the URL at the head of the queue left behind (its download folder is deleted
-    ///     once the next rip parses it), or leaves everything as is if there was no earlier rip. Doesn't start ripping.
-    /// </summary>
-    public Task<CleanStartResult> PrepareCleanStart(CancellationToken cancellationToken = default);
     public Task<int> GetHistoryCount(CancellationToken cancellationToken = default);
     public Task SkipCurrentEntry(CancellationToken cancellationToken = default);
 }

@@ -189,9 +189,10 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
         return SendAsync<bool>(HttpMethod.Post, WithUrl("api/state/skip-file", url), cancellationToken);
     }
 
-    public Task<bool> RestartRipAsync(string url, CancellationToken cancellationToken = default)
+    public Task<bool> RestartRipAsync(string url, bool cleanStart = false, CancellationToken cancellationToken = default)
     {
-        return SendAsync<bool>(HttpMethod.Post, WithUrl("api/state/restart", url), cancellationToken);
+        var path = WithUrl("api/state/restart", url);
+        return SendAsync<bool>(HttpMethod.Post, cleanStart ? $"{path}&cleanStart=true" : path, cancellationToken);
     }
 
     public Task<bool> GetPausedStateAsync(CancellationToken cancellationToken = default)
@@ -258,11 +259,6 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
     public Task ClearCacheAsync(CancellationToken cancellationToken = default)
     {
         return SendAsync<Unit>(HttpMethod.Post, "api/state/clear-cache", cancellationToken);
-    }
-
-    public Task<CleanStartResult> PrepareCleanStartAsync(CancellationToken cancellationToken = default)
-    {
-        return SendAsync<CleanStartResult>(HttpMethod.Post, "api/state/clean-start", cancellationToken);
     }
 
     public Task SaveStateAsync(CancellationToken cancellationToken = default)

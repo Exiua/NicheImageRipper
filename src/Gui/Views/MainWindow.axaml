@@ -172,6 +172,9 @@
                                                     <Button Command="{Binding RestartCommand}" Padding="8,2" FontSize="12"
                                                             IsVisible="{Binding Failed}"
                                                             ToolTip.Tip="Rip this URL again on the same worker, picking up where it stopped">Restart</Button>
+                                                    <Button Command="{Binding CleanStartCommand}" Padding="8,2" FontSize="12"
+                                                            IsVisible="{Binding Failed}"
+                                                            ToolTip.Tip="Rip this URL again on the same worker from scratch: delete its download folder and saved progress first">Clean start</Button>
                                                     <Button Command="{Binding ShowLogsCommand}" Padding="8,2" FontSize="12"
                                                             ToolTip.Tip="Show this rip's log lines in the Logs tab">Logs</Button>
                                                     <Button Command="{Binding SkipFileCommand}" Padding="8,2" FontSize="12"
@@ -192,8 +195,6 @@
                     <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
                         <Button Command="{Binding DequeueUrlsCommand}" ToolTip.Tip="Remove the selected URLs (Delete)">Remove selected</Button>
                         <Button Command="{Binding ClearQueueCommand}">Clear queue</Button>
-                        <Button Command="{Binding CleanStartCommand}"
-                                ToolTip.Tip="Rip the first URL in the queue from scratch: if it was ripped before or left unfinished, delete its download folder and saved progress first">Clean start</Button>
                         <Button Command="{Binding SaveQueueAndClearCommand}"
                                 ToolTip.Tip="Save the queue to a file you can load later, then clear it">Save and clear</Button>
                         <Button Command="{Binding LoadUnfinishedUrlsCommand}"
@@ -282,7 +283,13 @@
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                             <ComboBox ItemsSource="{Binding LogWorkerOptions}" SelectedItem="{Binding SelectedLogWorker}"
                                       MinWidth="140" VerticalAlignment="Center"
-                                      ToolTip.Tip="Show every log line, or only those of one rip worker. With every line shown, a worker's lines start with its tag, e.g. [W1]" />
+                                      ToolTip.Tip="Show every log line, or only those of one rip worker. Each worker shows the site it's ripping, or free. With every line shown, a worker's lines start with its tag, e.g. [W1]">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:LogWorkerOption">
+                                        <TextBlock Text="{Binding Label}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
                             <Button Command="{Binding ViewCurrentRipFilesCommand}"
                                     ToolTip.Tip="View every file the current rip (the first, when several are running) will download">View files…</Button>
                             <Button Command="{Binding ClearLogCommand}">Clear</Button>

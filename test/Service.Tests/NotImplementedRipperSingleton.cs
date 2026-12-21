@@ -31,7 +31,7 @@ public abstract class NotImplementedRipperSingleton : INicheImageRipperSingleton
     public virtual Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default) =>
         throw new NotImplementedException();
 
-    public virtual bool RestartRip(string url) => throw new NotImplementedException();
+    public virtual bool RestartRip(string url, bool cleanStart = false) => throw new NotImplementedException();
 
     public virtual IEnumerable<HistoryEntry> GetHistory(int start, int offset, HistoryFilter? filter = null) =>
         throw new NotImplementedException();
@@ -48,7 +48,6 @@ public abstract class NotImplementedRipperSingleton : INicheImageRipperSingleton
         throw new NotImplementedException();
 
     public virtual void ClearCache() => throw new NotImplementedException();
-    public virtual CleanStartResult PrepareCleanStart() => throw new NotImplementedException();
     public virtual Task Save(CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public virtual void LoadUrls(List<string> urls) => throw new NotImplementedException();
     public virtual Task StopAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();

@@ -201,9 +201,9 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
         return _ripper.SkipCurrentFile(url, cancellationToken);
     }
 
-    public bool RestartRip(string url)
+    public bool RestartRip(string url, bool cleanStart = false)
     {
-        return _ripper.RestartRip(url);
+        return _ripper.RestartRip(url, cleanStart);
     }
 
     public IEnumerable<HistoryEntry> GetHistory(int start, int offset, HistoryFilter? filter = null)
@@ -395,14 +395,6 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
     public void ClearCache()
     {
         Core.NicheImageRipper.ClearCache();
-    }
-
-    public CleanStartResult PrepareCleanStart()
-    {
-        // The Core only knows it's ripping once the rip task has started
-        return IsRipping
-            ? new CleanStartResult(CleanStartOutcome.Busy, _ripper.CurrentUrl)
-            : _ripper.PrepareCleanStart();
     }
 
     public Task Save(CancellationToken cancellationToken = default)

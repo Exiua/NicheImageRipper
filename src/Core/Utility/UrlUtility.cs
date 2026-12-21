@@ -55,6 +55,21 @@ public static partial class UrlUtility
     }
 
     /// <summary>
+    ///     The site name a URL's parser goes by (e.g. "patreon"), or null if the URL can't be parsed.
+    /// </summary>
+    public static string? ExtractSiteName(string givenUrl)
+    {
+        try
+        {
+            return ExtractDomainAndSetReferer(givenUrl, new Dictionary<string, string>());
+        }
+        catch (UriFormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     ///     Whether downloads for this URL's site must omit the referer header entirely
     ///     (see <see cref="NicheImageRipper.Sdk.SiteParsing.INoDownloadRefererHtmlParser"/>).
     /// </summary>

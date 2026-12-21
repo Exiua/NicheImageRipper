@@ -51,25 +51,29 @@ public class StateControllerTest
     }
 
     [Theory]
-    [InlineData("https://a.test/1", true)]
-    [InlineData("https://b.test/1", false)]
-    public void RestartGoesToTheRequestedRip(string url, bool restarted)
+    [InlineData("https://a.test/1", false, true)]
+    [InlineData("https://a.test/1", true, true)]
+    [InlineData("https://b.test/1", false, false)]
+    public void RestartGoesToTheRequestedRip(string url, bool cleanStart, bool restarted)
     {
-        var response = Controller.RestartRip(url);
+        var response = Controller.RestartRip(url, cleanStart);
 
         Assert.Equal(restarted, Assert.IsType<OkObjectResult>(response.Result).Value);
         Assert.Equal(url, _ripper.RestartedIn);
+        Assert.Equal(cleanStart, _ripper.CleanStartRequested);
     }
 
     private sealed class SavingRipper : NotImplementedRipperSingleton
     {
         public string? SkippedIn { get; private set; } = "not skipped";
         public string? RestartedIn { get; private set; }
+        public bool CleanStartRequested { get; private set; }
 
         // Only a.test/1 has a failed rip waiting
-        public override bool RestartRip(string url)
+        public override bool RestartRip(string url, bool cleanStart = false)
         {
             RestartedIn = url;
+            CleanStartRequested = cleanStart;
             return url == "https://a.test/1";
         }
 

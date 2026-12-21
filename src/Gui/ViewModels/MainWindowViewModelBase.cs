@@ -184,27 +184,38 @@ public abstract class MainWindowViewModelBase : ViewModelBase
 
     /// <summary>
     ///     Offers a worker for each concurrent rip the setting allows, plus any worker still in the log from a higher
-    ///     setting, keeping the selection if it's still offered.
+    ///     setting, keeping the selection if it's still offered. Each worker is labelled with the site it's ripping.
     /// </summary>
     private void RefreshLogWorkerOptions()
     {
         var workerCount = Math.Max(RipperSettings.MaxConcurrentRips,
             ActiveRips.Count == 0 ? 0 : ActiveRips.Max(r => r.Worker));
         workerCount = Math.Max(workerCount, SelectedLogWorker.Worker ?? 0);
-        var wanted = new List<LogWorkerOption> { LogWorkerOption.All };
-        wanted.AddRange(Enumerable.Range(1, workerCount).Select(LogWorkerOption.ForWorker));
-        if (!LogWorkerOptions.SequenceEqual(wanted))
+        var wanted = Enumerable.Range(0, workerCount + 1).Select(w => w == 0 ? (int?)null : w);
+        if (!LogWorkerOptions.Select(o => o.Worker).SequenceEqual(wanted))
         {
+            // Keep the existing entries (and the selection) for workers still offered
+            var existing = LogWorkerOptions.ToDictionary(o => o.Worker ?? 0);
             var selected = SelectedLogWorker;
             LogWorkerOptions.Clear();
-            foreach (var option in wanted)
+            LogWorkerOptions.Add(LogWorkerOption.All);
+            for (var worker = 1; worker <= workerCount; worker++)
             {
-                LogWorkerOptions.Add(option);
+                LogWorkerOptions.Add(existing.GetValueOrDefault(worker) ?? LogWorkerOption.ForWorker(worker));
             }
 
             SelectedLogWorker = selected;
         }
+
+        foreach (var option in LogWorkerOptions.Where(o => o.Worker is not null))
+        {
+            var rip = ActiveRips.FirstOrDefault(r => r.Worker == option.Worker);
+            option.Site = rip is null ? null : UrlUtility.ExtractSiteName(rip.Url) ?? rip.Url;
+        }
     }
+
+    private LogWorkerOption FindLogWorkerOption(int worker) =>
+        LogWorkerOptions.FirstOrDefault(o => o.Worker == worker) ?? LogWorkerOption.ForWorker(worker);
 
     /// <summary>Index of the main window's tab being shown (Queue, History, Logs, Settings).</summary>
     public int SelectedMainTabIndex
@@ -219,7 +230,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
     public void ShowLogsOfWorker(int worker)
     {
         RefreshLogWorkerOptions();
-        SelectedLogWorker = LogWorkerOption.ForWorker(worker);
+        SelectedLogWorker = FindLogWorkerOption(worker);
         SelectedMainTabIndex = LogsTabIndex;
     }
 
@@ -521,7 +532,6 @@ public abstract class MainWindowViewModelBase : ViewModelBase
 
     public ReactiveCommand<CancellationToken, Unit> RipCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> ClearCacheCommand { get; }
-    public ReactiveCommand<CancellationToken, Unit> CleanStartCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> DequeueUrlsCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> ClearQueueCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> SaveQueueAndClearCommand { get; }
@@ -588,9 +598,6 @@ public abstract class MainWindowViewModelBase : ViewModelBase
             this.WhenAnyValue(x => x.QueueCount, count => count > 0));
         SaveQueueAndClearCommand = ReactiveCommand.CreateFromTask<CancellationToken>(SaveQueueAndClear,
             this.WhenAnyValue(x => x.QueueCount, count => count > 0));
-        CleanStartCommand = ReactiveCommand.CreateFromTask<CancellationToken>(CleanStart,
-            this.WhenAnyValue(x => x.QueueCount, x => x.CurrentUrl, x => x.CanRip,
-                (count, currentUrl, canRip) => count > 0 && currentUrl is null && canRip));
         ClearLogCommand = ReactiveCommand.Create(() => LogTextSource.Clear());
         LoadUnfinishedUrlsCommand = ReactiveCommand.CreateFromTask<CancellationToken>(LoadUnfinishedUrls);
         ReRipUrlCommand = ReactiveCommand.CreateFromTask<string>(Rerip);
@@ -897,63 +904,6 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         }
     }
 
-    /// <summary>
-    ///     Rips the URL at the head of the queue from scratch: if it was ripped before or left unfinished, its download
-    ///     folder and everything saved about it is deleted first. Otherwise it's just ripped.
-    /// </summary>
-    private async Task CleanStart(CancellationToken cancellationToken = default)
-    {
-        var url = UrlQueue.FirstOrDefault();
-        if (url is null)
-        {
-            return;
-        }
-
-        var message = $"Clean start {url}?\n" +
-                      "If it was ripped before or left unfinished, its download folder and everything saved about it " +
-                      "(resume position, cached links, gallery update state) are deleted before it's ripped again.";
-        var confirmation = await ShowConfirmationDialog.Handle(new ConfirmationViewModel { Message = message });
-        if (confirmation?.Confirmed != true)
-        {
-            return;
-        }
-
-        if (RipInProgress)
-        {
-            Notify("Can't clean start while ripping", "Clean start", NotificationType.Warning);
-            return;
-        }
-
-        CleanStartResult result;
-        try
-        {
-            result = await RipperClient.PrepareCleanStart(cancellationToken);
-        }
-        catch (Exception e)
-        {
-            Logger.LogError(e, "Failed to prepare a clean start");
-            Notify("Couldn't clear the previous rip; nothing was ripped", "Clean start", NotificationType.Error);
-            return;
-        }
-
-        switch (result.Outcome)
-        {
-            case CleanStartOutcome.Busy:
-                Notify("Can't clean start while ripping", "Clean start", NotificationType.Warning);
-                return;
-            case CleanStartOutcome.QueueEmpty:
-                return;
-            case CleanStartOutcome.NoPreviousRip:
-                Notify($"No previous rip of {result.Url}, ripping it normally", "Clean start");
-                break;
-            case CleanStartOutcome.Cleaned:
-                Logger.LogInformation("Cleared the previous rip of {Url}", result.Url);
-                break;
-        }
-
-        await Task.Run(() => Rip(cancellationToken), cancellationToken);
-    }
-
     private async Task QueueAndRip(CancellationToken cancellationToken = default)
     {
         var input = UrlInput;
@@ -1145,7 +1095,8 @@ public abstract class MainWindowViewModelBase : ViewModelBase
 
     private ActiveRipViewModel AddActiveRip(string url)
     {
-        var card = new ActiveRipViewModel(url, SkipCurrentFile, ViewCurrentRipFiles, ShowLogsOfWorker, RestartRip);
+        var card = new ActiveRipViewModel(url, SkipCurrentFile, ViewCurrentRipFiles, ShowLogsOfWorker, RestartRip,
+            CleanStartRip);
         ActiveRips.Add(card);
         return card;
     }
@@ -1441,20 +1392,44 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         }
     }
 
-    private async Task RestartRip(string url, CancellationToken cancellationToken = default)
+    private Task RestartRip(string url, CancellationToken cancellationToken = default)
     {
+        return SendRestart(url, cleanStart: false, cancellationToken);
+    }
+
+    /// <summary>
+    ///     Rips a failed URL again on the same worker from scratch, once confirmed: its download folder and everything
+    ///     saved about it are deleted first.
+    /// </summary>
+    private async Task CleanStartRip(string url, CancellationToken cancellationToken = default)
+    {
+        var message = $"Clean start {url}?\n" +
+                      "Its download folder and everything saved about it (resume position, cached links, gallery " +
+                      "update state) are deleted before it's ripped again on the same worker.";
+        var confirmation = await ShowConfirmationDialog.Handle(new ConfirmationViewModel { Message = message });
+        if (confirmation?.Confirmed != true)
+        {
+            return;
+        }
+
+        await SendRestart(url, cleanStart: true, cancellationToken);
+    }
+
+    private async Task SendRestart(string url, bool cleanStart, CancellationToken cancellationToken)
+    {
+        var title = cleanStart ? "Clean start" : "Restart rip";
         try
         {
-            if (!await RipperClient.RestartRip(url, cancellationToken))
+            if (!await RipperClient.RestartRip(url, cleanStart, cancellationToken))
             {
-                Notify("This rip can't be restarted anymore; select Rip to try it again", "Restart rip",
+                Notify("This rip can't be restarted anymore; select Rip to try it again", title,
                     NotificationType.Warning);
             }
         }
         catch (Exception e)
         {
             Logger.LogError(e, "Failed to restart {Url}", url);
-            Notify("Couldn't restart the rip", "Restart rip", NotificationType.Error);
+            Notify("Couldn't restart the rip", title, NotificationType.Error);
         }
     }
 

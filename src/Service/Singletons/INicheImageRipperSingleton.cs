@@ -40,7 +40,7 @@ public interface INicheImageRipperSingleton
     /// </summary>
     public Task<bool> SkipCurrentFile(string? url = null, CancellationToken cancellationToken = default);
     /// <inheritdoc cref="Core.NicheImageRipper.RestartRip"/>
-    public bool RestartRip(string url);
+    public bool RestartRip(string url, bool cleanStart = false);
     public IEnumerable<HistoryEntry> GetHistory(int start, int offset, HistoryFilter? filter = null);
     public int GetHistoryCount();
     public GeneralConfig GetConfig();
@@ -54,8 +54,6 @@ public interface INicheImageRipperSingleton
     public Version GetVersion();
     public Task<UpdateCheckResponse> CheckForUpdate(CancellationToken cancellationToken = default);
     public void ClearCache();
-    /// <inheritdoc cref="Core.NicheImageRipper.PrepareCleanStart"/>
-    public CleanStartResult PrepareCleanStart();
     public Task Save(CancellationToken cancellationToken = default);
     public void LoadUrls(List<string> urls);
 

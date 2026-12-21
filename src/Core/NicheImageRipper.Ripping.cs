@@ -43,6 +43,9 @@ public partial class NicheImageRipper
         /// <summary>Why the rip failed, while it's waiting for a restart. Guarded by _ripsLock.</summary>
         public string? Error { get; set; }
 
+        /// <summary>Whether the requested restart rips the URL from scratch. Guarded by _ripsLock.</summary>
+        public bool CleanStart { get; set; }
+
         /// <summary>The failure to rethrow if the rip is never restarted. Only the rip loop touches it.</summary>
         public ExceptionDispatchInfo? Failure { get; set; }
 
@@ -97,9 +100,6 @@ public partial class NicheImageRipper
 
     // Whether the rip loop can still act on restarts of failed rips
     private bool _acceptingRestarts;
-
-    // Handed to the ripper that takes this URL, then cleared
-    private string? _cleanStartUrl;
 
     private readonly Dictionary<string, object> _siteKeys = [];
 
@@ -275,8 +275,13 @@ public partial class NicheImageRipper
     ///     Starts <paramref name="url"/>'s failed rip again on the same worker and ripper, picking up where it stopped.
     ///     Only works while <see cref="Rip"/> is still running, i.e. while other rips are.
     /// </summary>
+    /// <param name="url">The URL whose rip failed.</param>
+    /// <param name="cleanStart">
+    ///     Rip it from scratch instead: its resume position, rip state, partial save, gallery update state, cached
+    ///     links and its site's parser cache are cleared, and its download folder is deleted once the rip has parsed it.
+    /// </param>
     /// <returns>False if no rip of <paramref name="url"/> is waiting for a restart.</returns>
-    public bool RestartRip(string url)
+    public bool RestartRip(string url, bool cleanStart = false)
     {
         lock (_ripsLock)
         {
@@ -287,6 +292,7 @@ public partial class NicheImageRipper
             }
 
             rip.State = RipSlotState.RestartRequested;
+            rip.CleanStart = cleanStart;
         }
 
         SignalQueueChanged();
@@ -295,7 +301,7 @@ public partial class NicheImageRipper
 
     /// <summary>Starts every failed rip again, as <see cref="RestartRip"/> does.</summary>
     /// <returns>How many rips were restarted.</returns>
-    public int RestartFailedRips()
+    public int RestartFailedRips(bool cleanStart = false)
     {
         int restarted;
         lock (_ripsLock)
@@ -306,7 +312,12 @@ public partial class NicheImageRipper
             }
 
             var failed = _activeRips.Where(r => r.State == RipSlotState.Failed).ToList();
-            failed.ForEach(r => r.State = RipSlotState.RestartRequested);
+            foreach (var rip in failed)
+            {
+                rip.State = RipSlotState.RestartRequested;
+                rip.CleanStart = cleanStart;
+            }
+
             restarted = failed.Count;
         }
 
@@ -525,12 +536,35 @@ public partial class NicheImageRipper
             }
         }
 
-        foreach (var slot in restarts)
+        foreach (var slot in restarts.ToList())
         {
             slot.Failure = null;
             using (slot.PushLogContext())
             {
-                Logger.Information("Restarting {Url:l}", slot.Url);
+                // The slot is running again, so nothing else touches CleanStart until it fails next
+                if (slot.CleanStart)
+                {
+                    slot.CleanStart = false;
+                    Logger.Information("Restarting {Url:l} from scratch", slot.Url);
+                    try
+                    {
+                        ClearPreviousRip(slot.Url);
+                    }
+                    catch (Exception e)
+                    {
+                        // Ripping on would resume rather than start over, so leave it failed for another try
+                        Logger.Error(e, "Couldn't clear the previous rip of {Url:l}", slot.Url);
+                        restarts.Remove(slot);
+                        FailRip(slot, ExceptionDispatchInfo.Capture(e));
+                        continue;
+                    }
+
+                    slot.Ripper.CleanStartUrl = slot.Url;
+                }
+                else
+                {
+                    Logger.Information("Restarting {Url:l}", slot.Url);
+                }
             }
         }
 
@@ -666,11 +700,6 @@ public partial class NicheImageRipper
                 slot.ProgressHandler = (current, total) => ReportProgress(slot, current, total);
                 slot.Ripper.OnProgressChanged += slot.ProgressHandler;
                 slot.Ripper.Paused = _paused;
-                if (_cleanStartUrl == url)
-                {
-                    slot.Ripper.CleanStartUrl = url;
-                    _cleanStartUrl = null;
-                }
 
                 _activeRips.Add(slot);
                 started.Add(slot);

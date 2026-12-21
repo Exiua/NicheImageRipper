@@ -764,7 +764,7 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
         }
 
         TuiOutput.Write($"Worker {worker} failed to rip {url}. Press R to restart failed rips while the others " +
-                        "carry on.", LogEventLevel.Warning);
+                        "carry on, or C to clean start them (rip them from scratch).", LogEventLevel.Warning);
         lock (_restartWatchLock)
         {
             if (_restartWatch is not null)
@@ -781,14 +781,41 @@ public class NicheImageRipperCli : NicheImageRipper.Core.NicheImageRipper
     {
         try
         {
+            // A clean start deletes download folders, so it waits for a Y first
+            var confirmingCleanStart = false;
             while (!cancellationToken.IsCancellationRequested)
             {
-                if (TuiInput.TryReadKey(out var key) && key.Key == ConsoleKey.R)
+                if (TuiInput.TryReadKey(out var key))
                 {
-                    var restarted = RestartFailedRips();
-                    TuiOutput.Write(restarted == 0
-                        ? "No failed rips to restart"
-                        : $"Restarting {restarted} failed rip(s)");
+                    if (confirmingCleanStart)
+                    {
+                        confirmingCleanStart = false;
+                        if (key.Key == ConsoleKey.Y)
+                        {
+                            var cleaned = RestartFailedRips(cleanStart: true);
+                            TuiOutput.Write(cleaned == 0
+                                ? "No failed rips to clean start"
+                                : $"Clean starting {cleaned} failed rip(s)");
+                        }
+                        else
+                        {
+                            TuiOutput.Write("Clean start canceled");
+                        }
+                    }
+                    else if (key.Key == ConsoleKey.R)
+                    {
+                        var restarted = RestartFailedRips();
+                        TuiOutput.Write(restarted == 0
+                            ? "No failed rips to restart"
+                            : $"Restarting {restarted} failed rip(s)");
+                    }
+                    else if (key.Key == ConsoleKey.C)
+                    {
+                        confirmingCleanStart = true;
+                        TuiOutput.Write("Clean start every failed rip? Their download folders and saved progress " +
+                                        "are deleted first. Press Y to confirm, any other key to cancel.",
+                            LogEventLevel.Warning);
+                    }
                 }
 
                 await Task.Delay(100, cancellationToken);

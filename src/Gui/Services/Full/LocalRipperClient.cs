@@ -77,9 +77,9 @@ public class LocalRipperClient : IRipperClient
         return _ripper.SkipCurrentFile(url, cancellationToken);
     }
 
-    public Task<bool> RestartRip(string url, CancellationToken cancellationToken = default)
+    public Task<bool> RestartRip(string url, bool cleanStart = false, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(_ripper.RestartRip(url));
+        return Task.FromResult(_ripper.RestartRip(url, cleanStart));
     }
 
     public Task<IEnumerable<string>> GetUrlQueue(CancellationToken cancellationToken = default)
@@ -168,11 +168,6 @@ public class LocalRipperClient : IRipperClient
     {
         NicheImageRipper.Core.NicheImageRipper.ClearCache();
         return Task.CompletedTask;
-    }
-
-    public Task<CleanStartResult> PrepareCleanStart(CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult(_ripper.PrepareCleanStart());
     }
 
     public Task<int> GetHistoryCount(CancellationToken cancellationToken = default)

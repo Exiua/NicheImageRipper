@@ -82,7 +82,7 @@ internal static class RipResumeStore
 
     public static void DeletePosition(string url)
     {
-        File.Delete(PositionPath(url));
+        DeleteIfPresent(PositionPath(url));
     }
 
     /// <summary>The rip state saved for <paramref name="url"/>, or null if there isn't one.</summary>
@@ -105,7 +105,19 @@ internal static class RipResumeStore
 
     public static void DeleteState(string url)
     {
-        File.Delete(StatePath(url));
+        DeleteIfPresent(StatePath(url));
+    }
+
+    // File.Delete ignores a missing file but not a missing folder, which there is until anything's been saved
+    private static void DeleteIfPresent(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (DirectoryNotFoundException)
+        {
+        }
     }
 
     /// <summary>Deletes both the position and the state saved for <paramref name="url"/>.</summary>

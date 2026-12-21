@@ -66,6 +66,7 @@ public class ActiveRipViewModel : ViewModelBase
 
     public ReactiveCommand<CancellationToken, Unit> SkipFileCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> RestartCommand { get; }
+    public ReactiveCommand<CancellationToken, Unit> CleanStartCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> ViewFilesCommand { get; }
     public ReactiveCommand<Unit, Unit> ShowLogsCommand { get; }
 
@@ -74,13 +75,17 @@ public class ActiveRipViewModel : ViewModelBase
     /// <param name="viewFiles">Shows the files this rip will download.</param>
     /// <param name="showLogs">Filters the Logs tab to a worker.</param>
     /// <param name="restart">Starts this rip again after it failed.</param>
+    /// <param name="cleanStart">Starts this rip again from scratch after it failed.</param>
     public ActiveRipViewModel(string url, Func<string, CancellationToken, Task> skipFile,
                               Func<string, CancellationToken, Task> viewFiles, Action<int> showLogs,
-                              Func<string, CancellationToken, Task> restart)
+                              Func<string, CancellationToken, Task> restart,
+                              Func<string, CancellationToken, Task> cleanStart)
     {
         Url = url;
         SkipFileCommand = ReactiveCommand.CreateFromTask<CancellationToken>(ct => skipFile(url, ct));
         RestartCommand = ReactiveCommand.CreateFromTask<CancellationToken>(ct => restart(url, ct),
+            this.WhenAnyValue(x => x.Failed));
+        CleanStartCommand = ReactiveCommand.CreateFromTask<CancellationToken>(ct => cleanStart(url, ct),
             this.WhenAnyValue(x => x.Failed));
         ViewFilesCommand = ReactiveCommand.CreateFromTask<CancellationToken>(ct => viewFiles(url, ct));
         ShowLogsCommand = ReactiveCommand.Create(() => showLogs(Worker),

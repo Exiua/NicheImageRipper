@@ -223,6 +223,41 @@ public sealed class RipSchedulerTest : IDisposable
     }
 
     [Fact]
+    public async Task CleanStartedRipStartsFromScratchOnTheSameWorker()
+    {
+        _config.MaxConcurrentRips = 2;
+        Queue("https://a.test/1", "https://b.test/1");
+
+        var rip = _ripper.Rip();
+        await _harness.Started("https://a.test/1");
+        await _harness.Started("https://b.test/1");
+        var worker = _ripper.GetActiveRips().Single(r => r.Url == "https://a.test/1").Worker;
+        var ripper = (FakeRipper)_harness.RipperOf("https://a.test/1");
+        Assert.Equal([null], ripper.CleanStartUrlsAtRip);
+
+        _harness.Fail("https://a.test/1", new InvalidOperationException("a failed"));
+        await WaitUntil(() => _ripper.GetActiveRips().Any(r => r.Failed));
+        Assert.False(_ripper.RestartRip("https://b.test/1", cleanStart: true)); // Hasn't failed
+        Assert.True(_ripper.RestartRip("https://a.test/1", cleanStart: true));
+
+        await _harness.Started("https://a.test/1", times: 2);
+        Assert.Same(ripper, _harness.RipperOf("https://a.test/1"));
+        Assert.Equal(worker, _ripper.GetActiveRips().Single(r => r.Url == "https://a.test/1").Worker);
+        Assert.Equal([null, "https://a.test/1"], ripper.CleanStartUrlsAtRip);
+
+        // Only that restart starts from scratch; a plain restart after it resumes again
+        _harness.Fail("https://a.test/1", new InvalidOperationException("a failed again"));
+        await WaitUntil(() => _ripper.GetActiveRips().Any(r => r.Failed));
+        Assert.True(_ripper.RestartRip("https://a.test/1"));
+        await WaitUntil(() => ripper.CleanStartUrlsAtRip.Count == 3);
+        Assert.Equal([null, "https://a.test/1", null], ripper.CleanStartUrlsAtRip);
+
+        _harness.Finish("https://a.test/1");
+        _harness.Finish("https://b.test/1");
+        Assert.Equal(RipStopReason.QueueFinished, await rip.WaitAsync(Timeout));
+    }
+
+    [Fact]
     public async Task RestartFailedRipsRestartsEveryOne()
     {
         _config.MaxConcurrentRips = 3;
@@ -464,11 +499,15 @@ public sealed class RipSchedulerTest : IDisposable
         public bool LastRipFinished { get; private set; } = true;
         public string? CleanStartUrl { get; set; }
 
+        /// <summary>What <see cref="CleanStartUrl"/> was as each rip started.</summary>
+        public ConcurrentQueue<string?> CleanStartUrlsAtRip { get; } = new();
+
         public event FileRipper.ProgressChangedHandler? OnProgressChanged;
 
         public async Task Rip(string url, CancellationToken cancellationToken = default)
         {
             _url = url;
+            CleanStartUrlsAtRip.Enqueue(CleanStartUrl);
             LastRipFinished = false;
             OnProgressChanged?.Invoke(0, 0);
             await _harness.Rip(this, url, cancellationToken);
