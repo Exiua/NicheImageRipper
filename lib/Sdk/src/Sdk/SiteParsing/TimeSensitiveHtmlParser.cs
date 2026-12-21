@@ -22,10 +22,11 @@ public abstract class TimeSensitiveHtmlParser : HtmlParser
 
     /// <summary>
     ///     Refreshes a batch of expired links using the link list cached during the original <c>Parse()</c>
-    ///     call, resuming from <paramref name="start"/>.
+    ///     call, resuming from <paramref name="start"/>. Override when links can be matched to what refreshes them by
+    ///     something steadier than their position (e.g. the URL path of a signed link).
     /// </summary>
-    public async Task<List<FileLink>> UpdateLinks(List<FileLink> links, int start, string ripUrl,
-                                                  CancellationToken cancellationToken = default)
+    public virtual async Task<List<FileLink>> UpdateLinks(List<FileLink> links, int start, string ripUrl,
+                                                          CancellationToken cancellationToken = default)
     {
         var imageLinks = TimeSensitiveParserStateManager.GetLinks(ParserKey, ripUrl);
         if (imageLinks is null)
