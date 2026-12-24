@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace NicheImageRipper.SiteModules.Modules.PmvHaven.Models;
 
 /// <summary>
-///     Full video document returned by <c>/api/video/{id}</c>
+///     Full video document returned by <c>/api/videos/{id}</c>
 /// </summary>
 public sealed class PmvHavenVideoDetails : PmvHavenVideo
 {
@@ -26,6 +26,7 @@ public sealed class PmvHavenVideoDetails : PmvHavenVideo
     public int FunScriptLikes { get; init; }
     public List<string> FunScriptLikedBy { get; init; } = [];
     public List<JsonElement> UserFunScripts { get; init; } = [];
+    [JsonConverter(typeof(StringOrListConverter))]
     public List<string> ContentCategory { get; init; } = [];
     public bool AgreedToTerms { get; init; }
     public bool AgeVerificationConsent { get; init; }
