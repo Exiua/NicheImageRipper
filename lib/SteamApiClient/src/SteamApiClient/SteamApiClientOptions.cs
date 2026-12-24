@@ -4,13 +4,25 @@ namespace SteamApiClient;
 
 public sealed record SteamApiClientOptions
 {
-    /// <summary>Handles Steam Guard prompts (email/device codes) during credential logon.</summary>
+    /// <summary>
+    ///     Handles Steam Guard prompts (email/device codes) during credential logon. The console default only works in
+    ///     a console app; hosts without one must supply their own.
+    /// </summary>
     public IAuthenticator Authenticator { get; init; } = new UserConsoleAuthenticator();
 
-    /// <summary>Persists the refresh token and guard data between runs.</summary>
+    /// <summary>
+    ///     Persists the refresh token and guard data between runs. The default path is relative to the current
+    ///     directory; hosts that don't control it should pass an absolute path.
+    /// </summary>
     public ISteamTokenStore TokenStore { get; init; } = new JsonFileSteamTokenStore("steamConfig.json");
 
     public int MaxReconnectAttempts { get; init; } = 5;
+
+    /// <summary>
+    ///     After Steam rate-limits credential logons (<c>RateLimitExceeded</c>/<c>AccountLoginDeniedThrottle</c>), further
+    ///     logons fail immediately for this long instead of hitting Steam again, which would only extend the throttle.
+    /// </summary>
+    public TimeSpan LogonThrottleCooldown { get; init; } = TimeSpan.FromMinutes(30);
     public TimeSpan MaxReconnectDelay { get; init; } = TimeSpan.FromSeconds(30);
 
     public int MaxConcurrentChunkDownloads { get; init; } = 10;

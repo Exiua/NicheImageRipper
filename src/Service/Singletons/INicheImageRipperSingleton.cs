@@ -14,6 +14,8 @@ public interface INicheImageRipperSingleton
     public event Action<int, int>? ProgressChanged;
     /// <summary>Progress of one rip: its URL, files done, and files to download.</summary>
     public event Action<string, int, int>? RipProgressChanged;
+    /// <summary>Raised after a finished rip has been added to the history.</summary>
+    public event Action? HistoryUpdated;
 
     public string[] GetQueueSnapshot();
     /// <summary>The URL being ripped, or the one that started first when several are; null when idle.</summary>
@@ -26,6 +28,8 @@ public interface INicheImageRipperSingleton
     /// </summary>
     public CurrentRipFiles GetCurrentRipFiles(string? url = null);
     public string? SaveQueueToFileAndClear();
+    /// <inheritdoc cref="Core.NicheImageRipper.QueueUrlsFromEmptyDirectories"/>
+    public List<string> QueueUrlsFromEmptyDirectories();
     public RejectedUrlsInfo Queue(string urls);
     public void ForceQueue(string urls);
     public void Dequeue(string[] urls);

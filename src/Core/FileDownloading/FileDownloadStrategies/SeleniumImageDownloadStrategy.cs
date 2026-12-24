@@ -2,6 +2,7 @@ using NicheImageRipper.Core.DataStructures;
 using NicheImageRipper.Core.Enums;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.FileDownloading;
+using NicheImageRipper.Sdk.Utility;
 
 namespace NicheImageRipper.Core.FileDownloading.FileDownloadStrategies;
 
@@ -18,7 +19,8 @@ public sealed class SeleniumImageDownloadStrategy : IFileDownloadStrategy
             await File.WriteAllBytesAsync(imagePath, imageData, cancellationToken);
             return DownloadResult.Success();
         }
-        catch (Exception e)
+        // A full disk isn't a per-file failure: let it through so the ripper stops instead of failing every file
+        catch (Exception e) when (!DiskSpaceUtility.IsDiskFull(e))
         {
             context.Logger.Error(e, "Failed to download image");
             return DownloadResult.Failed("Failed to download image via Selenium");

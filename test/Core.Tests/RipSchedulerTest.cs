@@ -403,6 +403,81 @@ public sealed class RipSchedulerTest : IDisposable
         await rip.WaitAsync(Timeout);
     }
 
+    [Fact]
+    public async Task EveryWorkersFinishedRipIsAddedToHistory()
+    {
+        _config.MaxConcurrentRips = 2;
+        using var ripper = NewHistoryRipper();
+        var updates = 0;
+        ripper.OnHistoryUpdated += () => Interlocked.Increment(ref updates);
+        _harness.WithNewItems("https://a.test/1", "https://b.test/1");
+        ripper.ForceQueueUrls("https://a.test/1");
+        ripper.ForceQueueUrls("https://b.test/1");
+        ripper.ForceQueueUrls("https://c.test/1");
+
+        var rip = ripper.Rip();
+        await _harness.Started("https://a.test/1");
+        await _harness.Started("https://b.test/1");
+        // Finished out of start order, so the second worker's rip is recorded first
+        _harness.Finish("https://b.test/1");
+        await _harness.Started("https://c.test/1");
+        _harness.Finish("https://a.test/1");
+        _harness.Finish("https://c.test/1");
+
+        Assert.Equal(RipStopReason.QueueFinished, await rip.WaitAsync(Timeout));
+        // c.test had no new items (a gallery update with nothing to download), so it isn't recorded
+        Assert.Equal(["https://b.test/1", "https://a.test/1"], ripper.Recorded);
+        Assert.Equal(2, Volatile.Read(ref updates));
+    }
+
+    [Fact]
+    public async Task HistoryWriteFailureDoesNotFailTheFinishedRip()
+    {
+        _config.MaxConcurrentRips = 2;
+        using var ripper = NewHistoryRipper();
+        ripper.FailWrites = true;
+        var updates = 0;
+        ripper.OnHistoryUpdated += () => Interlocked.Increment(ref updates);
+        _harness.WithNewItems("https://a.test/1");
+        ripper.ForceQueueUrls("https://a.test/1");
+
+        var rip = ripper.Rip();
+        await _harness.Started("https://a.test/1");
+        _harness.Finish("https://a.test/1");
+
+        // The rip finished, so its worker is let go rather than left waiting for a restart
+        Assert.Equal(RipStopReason.QueueFinished, await rip.WaitAsync(Timeout));
+        Assert.Empty(ripper.GetActiveRips());
+        Assert.Empty(ripper.GetUrlQueueSnapshot());
+        Assert.Equal(0, Volatile.Read(ref updates));
+    }
+
+    private HistoryRipper NewHistoryRipper() => new()
+    {
+        RipperFactory = () => new FakeRipper(_harness),
+        SiteKeyResolver = url => new Uri(url).Host,
+    };
+
+    /// <summary>Records history writes instead of touching the database, or fails them.</summary>
+    private sealed class HistoryRipper : Ripper
+    {
+        private readonly ConcurrentQueue<string> _recorded = new();
+
+        public bool FailWrites { get; set; }
+
+        public List<string> Recorded => [.._recorded];
+
+        public override void UpdateHistory(RipInfo ripInfo, string url)
+        {
+            if (FailWrites)
+            {
+                throw new InvalidOperationException("database is locked");
+            }
+
+            _recorded.Enqueue(url);
+        }
+    }
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         using var timeout = new CancellationTokenSource(Timeout);
@@ -425,6 +500,7 @@ public sealed class RipSchedulerTest : IDisposable
         private readonly ConcurrentDictionary<string, FakeRipper> _rippers = new();
         private readonly ConcurrentQueue<string> _startOrder = new();
         private readonly ConcurrentDictionary<string, bool> _cancelled = new();
+        private readonly ConcurrentDictionary<string, bool> _newItems = new();
         private int _rippersCreated;
 
         public List<string> StartOrder => [.._startOrder];
@@ -437,6 +513,17 @@ public sealed class RipSchedulerTest : IDisposable
             Signal(times == 1 ? _started : _restarted, url).Task.WaitAsync(Timeout);
         public bool HasStarted(string url) => Signal(_started, url).Task.IsCompleted;
         public bool WasCancelled(string url) => _cancelled.ContainsKey(url);
+
+        /// <summary>Makes the rips of <paramref name="urls"/> download something, so they're added to the history.</summary>
+        public void WithNewItems(params string[] urls)
+        {
+            foreach (var url in urls)
+            {
+                _newItems[url] = true;
+            }
+        }
+
+        public bool HasNewItems(string? url) => url is not null && _newItems.ContainsKey(url);
         public FakeRipper RipperOf(string url) => _rippers[url];
 
         public void Finish(string url) => Signal(_gates, url).TrySetResult();
@@ -492,7 +579,8 @@ public sealed class RipSchedulerTest : IDisposable
         }
 
         public RipInfo FolderInfo { get; } = new() { Urls = [] };
-        public bool NoNewItems => true; // keeps the history database out of it
+        // Only rips a test gives new items reach the history, and those tests keep it off the database
+        public bool NoNewItems => !_harness.HasNewItems(_url);
         public IReadOnlyCollection<FailedUrlEntry> Failures => [];
         public int CurrentIndex => 0;
         public bool Paused { get; set; }

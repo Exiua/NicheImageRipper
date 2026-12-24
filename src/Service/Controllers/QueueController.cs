@@ -81,6 +81,15 @@ public class QueueController(ILogger<QueueController> logger, INicheImageRipperS
         return Ok(new SavedQueueResponse(path));
     }
 
+    /// <summary>Queues the history URL of every empty folder in the backend's save path; returns the URLs queued.</summary>
+    [HttpPost("from-empty-folders")]
+    public ActionResult<List<string>> QueueUrlsFromEmptyDirectories()
+    {
+        var queued = nicheImageRipperSingleton.QueueUrlsFromEmptyDirectories();
+        logger.LogInformation("Queued {Count} URL(s) from empty folders", queued.Count);
+        return Ok(queued);
+    }
+
     [HttpPost("load")]
     public IActionResult LoadUrls([FromBody] List<string> urls)
     {

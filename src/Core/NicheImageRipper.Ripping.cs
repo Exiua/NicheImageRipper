@@ -7,6 +7,7 @@ using NicheImageRipper.Core.FileDownloading;
 using NicheImageRipper.Core.Logging;
 using NicheImageRipper.Core.SiteParsing;
 using NicheImageRipper.Sdk.Common.ExtensionMethods;
+using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Exceptions;
 using NicheImageRipper.Sdk.FileDownloading;
 using NicheImageRipper.Sdk.Utility;
@@ -118,6 +119,9 @@ public partial class NicheImageRipper
 
     /// <summary>Progress of one rip: its URL, files done, and files to download.</summary>
     public event Action<string, int, int>? OnRipProgressChanged;
+
+    /// <summary>Raised after a finished rip has been added to (or refreshed in) the history.</summary>
+    public event Action? OnHistoryUpdated;
 
     /// <summary>Whether <see cref="Rip"/> is running.</summary>
     public bool IsRipping => Volatile.Read(ref _ripping) != 0;
@@ -438,7 +442,7 @@ public partial class NicheImageRipper
                         Logger.Debug("Ripped URL: {Url:l}", result.Url);
                         if (!finishedSlot.Ripper.NoNewItems)
                         {
-                            UpdateHistory(finishedSlot.Ripper.FolderInfo, result.Url);
+                            RecordFinishedRip(finishedSlot.Ripper.FolderInfo, result.Url);
                         }
                     }
                 }
@@ -496,6 +500,25 @@ public partial class NicheImageRipper
     /// </summary>
     protected virtual void OnRipFailed(string url, int worker)
     {
+    }
+
+    /// <summary>
+    ///     Adds a finished rip to the history. The rip is done and dequeued by now, so a history write that fails is
+    ///     logged rather than failing the rip (which would leave its worker waiting for a pointless restart).
+    /// </summary>
+    private void RecordFinishedRip(RipInfo ripInfo, string url)
+    {
+        try
+        {
+            UpdateHistory(ripInfo, url);
+        }
+        catch (Exception e)
+        {
+            Logger.Error(e, "Ripped {Url:l} but couldn't add it to the history", url);
+            return;
+        }
+
+        OnHistoryUpdated?.Invoke();
     }
 
     private void SetAcceptingRestarts(bool accepting)
@@ -865,6 +888,20 @@ public partial class NicheImageRipper
         return new RipUrlResult(RipUrlOutcome.OutOfDiskSpace, url);
     }
 
+    /// <summary>False when the failure, or one it wraps, is marked as not worth retrying.</summary>
+    private static bool IsRetryable(Exception e)
+    {
+        for (var current = e; current is not null; current = current.InnerException)
+        {
+            if (current is RipperException { Retryable: false })
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private async Task<RipUrlResult> RipUrl(RipSlot slot, CancellationToken cancellationToken)
     {
         // Flows into everything the rip awaits, so the parse and every download are tagged with the worker
@@ -915,10 +952,19 @@ public partial class NicheImageRipper
                     }
 
                     lastFailedIndex = failedAt;
-                    if (retry == maxAttempts - 1)
+                    var retryable = IsRetryable(e);
+                    if (retry == maxAttempts - 1 || !retryable)
                     {
                         _lastException = e;
-                        Logger.Error("Failed to rip {Url} after {MaxRetries} attempts.", url, maxAttempts);
+                        if (retryable)
+                        {
+                            Logger.Error("Failed to rip {Url} after {MaxRetries} attempts.", url, maxAttempts);
+                        }
+                        else
+                        {
+                            Logger.Error("Failed to rip {Url}, not retrying: {Reason}", url, e.Message);
+                        }
+
                         if (e is not OperationCanceledException)
                         {
                             RecordRipFailures(url, ripper, e);

@@ -18,5 +18,8 @@ public enum WsEventType : int
     ///     which sums every rip.
     /// </summary>
     RipProgressChange,
+
+    /// <summary>Sent after a finished rip has been added to the history, so clients can reload it.</summary>
+    HistoryUpdate,
     Unknown = int.MaxValue,
 }

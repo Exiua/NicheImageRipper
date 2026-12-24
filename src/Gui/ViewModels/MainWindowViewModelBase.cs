@@ -536,6 +536,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
     public ReactiveCommand<CancellationToken, Unit> ClearQueueCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> SaveQueueAndClearCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> LoadUnfinishedUrlsCommand { get; }
+    public ReactiveCommand<CancellationToken, Unit> QueueFromEmptyFoldersCommand { get; }
     public ReactiveCommand<Unit, Unit> ClearLogCommand { get; }
     public ReactiveCommand<string, Unit> ReRipUrlCommand { get; }
     public ReactiveCommand<CancellationToken, Unit> ConnectCommand { get; }
@@ -600,6 +601,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
             this.WhenAnyValue(x => x.QueueCount, count => count > 0));
         ClearLogCommand = ReactiveCommand.Create(() => LogTextSource.Clear());
         LoadUnfinishedUrlsCommand = ReactiveCommand.CreateFromTask<CancellationToken>(LoadUnfinishedUrls);
+        QueueFromEmptyFoldersCommand = ReactiveCommand.CreateFromTask<CancellationToken>(QueueFromEmptyFolders);
         ReRipUrlCommand = ReactiveCommand.CreateFromTask<string>(Rerip);
         ConnectCommand = ReactiveCommand.CreateFromTask<CancellationToken>(ToggleStateToRemote);
         SkipCurrentEntryCommand = ReactiveCommand.CreateFromTask<CancellationToken>(RipperClient.SkipCurrentEntry);
@@ -616,6 +618,7 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         // Overall progress is summed from each rip's, so it always matches the cards
         RipperClient.OnRipProgressChanged += OnRipProgressChanged;
         RipperClient.OnRipStopped += OnRipStopped;
+        RipperClient.OnHistoryUpdated += OnHistoryUpdated;
         RipperClient.OnQueueCompleted += () => Dispatcher.UIThread.Post(async void () =>
         {
             try
@@ -904,6 +907,27 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         }
     }
 
+    private async Task QueueFromEmptyFolders(CancellationToken cancellationToken = default)
+    {
+        const string title = "Queue empty folders";
+        try
+        {
+            var queued = await RipperClient.QueueUrlsFromEmptyDirectories(cancellationToken);
+            if (queued.Count == 0)
+            {
+                Notify("No empty rip folders to queue", title);
+                return;
+            }
+
+            Notify($"Queued {queued.Count} URL(s) from empty folders", title, NotificationType.Success);
+        }
+        catch (Exception e)
+        {
+            Logger.LogError(e, "Failed to queue URLs from empty folders");
+            Notify("Couldn't queue URLs from empty folders", title, NotificationType.Error);
+        }
+    }
+
     private async Task QueueAndRip(CancellationToken cancellationToken = default)
     {
         var input = UrlInput;
@@ -1040,6 +1064,22 @@ public abstract class MainWindowViewModelBase : ViewModelBase
         {
             RipInProgress = false;
         }
+    }
+
+    /// <summary>Reloads the history page being shown, so rips that workers finish appear without paging.</summary>
+    private void OnHistoryUpdated()
+    {
+        Dispatcher.UIThread.Post(async void () =>
+        {
+            try
+            {
+                await RefreshHistory();
+            }
+            catch (Exception e)
+            {
+                Logger.LogError(e, "Error occurred while refreshing history");
+            }
+        });
     }
 
     protected void OnUrlQueueUpdated()
@@ -1247,6 +1287,9 @@ public abstract class MainWindowViewModelBase : ViewModelBase
     private HistoryFilter? _historyFilter;
     private int _historyLoadId;
 
+    // The page last asked for, which a refresh reloads so it can't undo a navigation that's still loading
+    private int _requestedHistoryPage = 1;
+
     private int GetHistoryPageCount(int historyCount) => Math.Max(1, (historyCount + PageSize - 1) / PageSize);
 
     public Task PreviousHistoryPage(CancellationToken cancellationToken = default)
@@ -1288,13 +1331,14 @@ public abstract class MainWindowViewModelBase : ViewModelBase
 
     public Task RefreshHistory(CancellationToken cancellationToken = default)
     {
-        return GoToHistoryPage(CurrentHistoryPage, cancellationToken);
+        return GoToHistoryPage(Volatile.Read(ref _requestedHistoryPage), cancellationToken);
     }
 
     /// <param name="page">One-based page number; clamped to the pages that exist.</param>
     private async Task GoToHistoryPage(int page, CancellationToken cancellationToken = default)
     {
         var loadId = Interlocked.Increment(ref _historyLoadId);
+        Volatile.Write(ref _requestedHistoryPage, page);
         var filter = _historyFilter;
 
         // Off the UI thread: the first history call opens the database, which can take a moment

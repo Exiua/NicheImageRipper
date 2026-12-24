@@ -199,6 +199,8 @@
                                 ToolTip.Tip="Save the queue to a file you can load later, then clear it">Save and clear</Button>
                         <Button Command="{Binding LoadUnfinishedUrlsCommand}"
                                 ToolTip.Tip="Pick up a saved unfinished rip, or load URLs from a JSON file">Load unfinished…</Button>
+                        <Button Command="{Binding QueueFromEmptyFoldersCommand}"
+                                ToolTip.Tip="Queue the history URL of every folder in the save path that has no files, to rip them again from the start">Queue empty folders</Button>
                     </StackPanel>
                     <ListBox Grid.Row="2" x:Name="UrlQueue" SelectionMode="Multiple" CornerRadius="6"
                              BorderThickness="1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"

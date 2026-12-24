@@ -803,10 +803,13 @@ public class FileRipper : IUrlRipper
         OnProgressChanged?.Invoke(1, total + 1);
         var maxAttempts = Config.GetMaxAttempts();
         var semaphore = new SemaphoreSlim(maxConcurrent, maxConcurrent);
+        // Cancelled when the disk fills up, so the other in-flight files stop instead of failing one by one
+        using var diskFullSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var token = diskFullSource.Token;
 
         var tasks = FolderInfo.Urls.Select(async (link, i) =>
         {
-            await semaphore.WaitAsync(cancellationToken);
+            await semaphore.WaitAsync(token);
             if (completed[i])
             {
                 semaphore.Release();
@@ -817,18 +820,25 @@ public class FileRipper : IUrlRipper
             {
                 while (Paused)
                 {
-                    await Sleep(1000, cancellationToken);
+                    await Sleep(1000, token);
                 }
 
                 try
                 {
                     await DownloadSingleFromList(i, link, fullPath, filesHashes, downloadStats,
-                        cancellationToken: cancellationToken);
+                        cancellationToken: token);
                     Interlocked.Increment(ref complete);
                     completed[i] = true;
                     Logger.Information("Finished downloading {Index}, {Total} remaining", i + 1, total - complete);
                     OnProgressChanged?.Invoke(complete + 1, total + 1);
                     break;
+                }
+                catch (Exception e) when (DiskSpaceUtility.IsDiskFull(e))
+                {
+                    // Retrying or moving on to other files can't succeed either, so let the whole rip stop
+                    await diskFullSource.CancelAsync();
+                    semaphore.Release();
+                    throw;
                 }
                 catch (Exception e)
                 {
@@ -842,7 +852,7 @@ public class FileRipper : IUrlRipper
                         Logger.Warning(
                             "Error downloading {Index}, {Total} remaining: {Url}, retrying... ({Attempt}/{MaxAttempts})",
                             i + 1, total - complete, link.Url, attempt + 1, maxAttempts);
-                        await Task.Delay(Config.GetRetryDelay(), cancellationToken);
+                        await Task.Delay(Config.GetRetryDelay(), token);
                     }
                 }
             }

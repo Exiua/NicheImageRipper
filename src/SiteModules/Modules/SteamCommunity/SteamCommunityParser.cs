@@ -9,6 +9,9 @@ using NicheImageRipper.Sdk.SiteParsing;
 using NicheImageRipper.Sdk.Utility;
 using SteamKit2.Internal;
 using SteamApiClientType = SteamApiClient.SteamApiClient;
+using SteamApiClientOptions = SteamApiClient.SteamApiClientOptions;
+using SteamApiException = SteamApiClient.SteamApiException;
+using JsonFileSteamTokenStore = SteamApiClient.JsonFileSteamTokenStore;
 using WebDriver = NicheImageRipper.Sdk.Driver.WebDriver;
 
 namespace NicheImageRipper.SiteModules.Modules.SteamCommunity;
@@ -40,7 +43,31 @@ public class SteamCommunityParser : HtmlParser, IHtmlParser, INormalizingHtmlPar
     /// <summary>The item's last update time, so a full diff downloads it again when its author updates it.</summary>
     public string? GetItemVersion(FileLink link) => _itemVersions.GetValueOrDefault(link.Url);
 
-    internal static SteamApiClientType SteamApiClient { get; } = new();
+    // Lazy so the token path is resolved after the host has set AppData.Directory
+    private static readonly Lazy<SteamApiClientType> LazySteamApiClient = new(() => new SteamApiClientType(
+        new SteamApiClientOptions
+        {
+            Authenticator = new SteamGuardPromptAuthenticator(),
+            TokenStore = new JsonFileSteamTokenStore(AppData.GetPath("steamConfig.json")),
+        }));
+
+    internal static SteamApiClientType SteamApiClient => LazySteamApiClient.Value;
+
+    /// <summary>
+    ///     Logs on, turning failures that retrying can't fix (throttled, wrong password, no Steam Guard code) into a
+    ///     non-retryable error, so the rip stops instead of hammering Steam into a longer block.
+    /// </summary>
+    internal static async Task LoginAsync(string username, string password, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SteamApiClient.LoginAsync(username, password, cancellationToken);
+        }
+        catch (SteamApiException e) when (e.IsPermanentLogonFailure)
+        {
+            throw new RipperCredentialException(e.Message, e) { Retryable = false };
+        }
+    }
 
     public SteamCommunityParser(WebDriver driver,
                                 Dictionary<string, string> requestHeaders,
@@ -70,7 +97,7 @@ public class SteamCommunityParser : HtmlParser, IHtmlParser, INormalizingHtmlPar
                 "No username found for steamcommunity.com, cannot parse. Please provide a username in the config file.");
         }
 
-        await SteamApiClient.LoginAsync(username, password ?? "", cancellationToken);
+        await LoginAsync(username, password ?? "", cancellationToken);
         _itemVersions.Clear();
         _isUserListing = !CurrentUrl.Contains("/filedetails");
         if (!_isUserListing)

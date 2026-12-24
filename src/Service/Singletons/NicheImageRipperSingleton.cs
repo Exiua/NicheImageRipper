@@ -21,6 +21,7 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
     public event Action? QueueUpdated;
     public event Action<int, int>? ProgressChanged;
     public event Action<string, int, int>? RipProgressChanged;
+    public event Action? HistoryUpdated;
     public NicheImageRipperSingleton(ILogger<NicheImageRipperSingleton> logger, IHostApplicationLifetime lifetime)
     {
         _logger = logger;
@@ -29,6 +30,7 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
         _ripper.OnProgressChanged += (current, total) => ProgressChanged?.Invoke(current, total);
         _ripper.OnRipProgressChanged += (url, current, total) => RipProgressChanged?.Invoke(url, current, total);
         _ripper.OnUrlQueueUpdated += () => QueueUpdated?.Invoke();
+        _ripper.OnHistoryUpdated += () => HistoryUpdated?.Invoke();
     }
 
     public string[] GetQueueSnapshot()
@@ -62,6 +64,14 @@ public sealed class NicheImageRipperSingleton : INicheImageRipperSingleton, IDis
         using (_ripperLock.EnterScope())
         {
             return _ripper.SaveQueueToFileAndClear();
+        }
+    }
+
+    public List<string> QueueUrlsFromEmptyDirectories()
+    {
+        using (_ripperLock.EnterScope())
+        {
+            return _ripper.QueueUrlsFromEmptyDirectories();
         }
     }
 

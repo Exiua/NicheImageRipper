@@ -206,23 +206,62 @@ public partial class NicheImageRipper : IDisposable
         return Path.GetFullPath(path).StartsWith(directory, StringComparison.OrdinalIgnoreCase);
     }
 
-    public void QueueUrlsFromEmptyDirectories()
+    /// <summary>
+    ///     Queues the history URL of every folder in <see cref="SavePath"/> that holds no files (subfolders included),
+    ///     so rips whose files were lost or never downloaded are done again. Each one's resume position and gallery
+    ///     update state are cleared first, so the rip downloads everything instead of resuming or fetching only new
+    ///     items. Folders with no history entry, and URLs already queued or being ripped, are skipped.
+    /// </summary>
+    /// <returns>The URLs that were queued.</returns>
+    public List<string> QueueUrlsFromEmptyDirectories()
     {
-        var directories = Directory.GetDirectories(SavePath, "*", SearchOption.TopDirectoryOnly);
-        foreach (var dir in directories)
+        var queued = new List<string>();
+        if (!Directory.Exists(SavePath))
         {
-            if (Directory.GetFiles(dir).Length != 0)
+            return queued;
+        }
+
+        var active = ActiveUrls.ToHashSet();
+        foreach (var dir in Directory.EnumerateDirectories(SavePath, "*", SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                if (Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any())
+                {
+                    continue;
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Logger.Warning(e, "Couldn't check whether {Path} is empty", dir);
+                continue;
+            }
+
+            var historyEntry = HistoryDb.GetHistoryEntryByDirectoryName(Path.GetFileName(dir));
+            if (historyEntry is null)
             {
                 continue;
             }
 
-            var dirName = new DirectoryInfo(dir).Name;
-            var historyEntry = HistoryDb.GetHistoryEntryByDirectoryName(dirName);
-            if (historyEntry is not null)
+            var url = NormalizeUrl(historyEntry.Url);
+            if (active.Contains(url) || IsQueued(url) || queued.Contains(url))
             {
-                AddToUrlQueue(historyEntry.Url, noCheck: true);
+                continue;
             }
+
+            FileRipper.ClearSavedState(url);
+            GalleryUpdates.GalleryStateManager.Instance.RemoveState(url);
+            AddToUrlQueue(url, noCheck: true);
+            queued.Add(url);
         }
+
+        Logger.Information("Queued {Count} URL(s) from empty folders in {Path}", queued.Count, SavePath);
+        if (queued.Count > 0)
+        {
+            OnUrlQueueUpdated?.Invoke();
+        }
+
+        return queued;
     }
 
     public static List<HistoryEntry> GetHistoryPage(int start, int offset, HistoryFilter? filter = null)
@@ -785,7 +824,8 @@ public partial class NicheImageRipper : IDisposable
             if (duplicate is not null)
             {
                 Logger.Debug("Duplicate found: {Url}; Updating...", url);
-                HistoryDb.UpdateDateByUrl(url, DateTime.Now);
+                // The folder may have been ripped from a different URL before, so update the entry that was found
+                HistoryDb.UpdateDateByUrl(duplicate.Url, DateTime.Now);
             }
             else
             {

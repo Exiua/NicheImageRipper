@@ -4,6 +4,7 @@ using NicheImageRipper.Core.Enums;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Exceptions;
 using NicheImageRipper.Sdk.FileDownloading;
+using NicheImageRipper.Sdk.Utility;
 
 namespace NicheImageRipper.Core.FileDownloading.FileDownloadStrategies;
 
@@ -42,7 +43,8 @@ public sealed class ObfuscatedM3U8DownloadStrategy : IFileDownloadStrategy
             context.Logger.Error(e, "Failed to download obfuscated M3U8");
             return DownloadResult.Failed("Failed to download obfuscated M3U8");
         }
-        catch (Exception e)
+        // A full disk isn't a per-file failure: let it through so the ripper stops instead of failing every file
+        catch (Exception e) when (!DiskSpaceUtility.IsDiskFull(e))
         {
             context.Logger.Error(e, "Failed to download obfuscated M3U8");
             return DownloadResult.Failed("Failed to download obfuscated M3U8");

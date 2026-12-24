@@ -23,6 +23,7 @@ public class LocalRipperClient : IRipperClient
     public event Action? OnUrlQueueUpdated;
     public event Action<int, int>? OnProgressChanged;
     public event Action<string, int, int>? OnRipProgressChanged;
+    public event Action? OnHistoryUpdated;
     public event Action<RipStopReason>? OnRipStopped;
     public event Action? OnQueueCompleted;
 
@@ -44,6 +45,7 @@ public class LocalRipperClient : IRipperClient
         _ripper.OnUrlQueueUpdated += () => OnUrlQueueUpdated?.Invoke();
         _ripper.OnProgressChanged += (downloaded, total) => OnProgressChanged?.Invoke(downloaded, total);
         _ripper.OnRipProgressChanged += (url, downloaded, total) => OnRipProgressChanged?.Invoke(url, downloaded, total);
+        _ripper.OnHistoryUpdated += () => OnHistoryUpdated?.Invoke();
     }
 
     public async Task<bool> Rip(CancellationToken cancellationToken = default)
@@ -139,6 +141,11 @@ public class LocalRipperClient : IRipperClient
     public Task<string?> SaveQueueToFileAndClear(CancellationToken cancellationToken = default)
     {
         return Task.FromResult(_ripper.SaveQueueToFileAndClear());
+    }
+
+    public Task<List<string>> QueueUrlsFromEmptyDirectories(CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(_ripper.QueueUrlsFromEmptyDirectories());
     }
 
     public Task SaveData(CancellationToken cancellationToken = default)

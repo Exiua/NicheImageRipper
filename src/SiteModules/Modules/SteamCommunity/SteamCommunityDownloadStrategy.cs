@@ -5,6 +5,7 @@ using NicheImageRipper.Sdk.Configuration;
 using NicheImageRipper.Sdk.DataStructures;
 using NicheImageRipper.Sdk.Exceptions;
 using NicheImageRipper.Sdk.FileDownloading;
+using NicheImageRipper.Sdk.Utility;
 using SteamKit2;
 
 namespace NicheImageRipper.SiteModules.Modules.SteamCommunity;
@@ -34,7 +35,7 @@ public sealed class SteamCommunityDownloadStrategy : IFileDownloadStrategy
 
         try
         {
-            await client.LoginAsync(username, password, cancellationToken);
+            await SteamCommunityParser.LoginAsync(username, password, cancellationToken);
             await client.DownloadWorkshopFileAsync(ulong.Parse(fileId), destinationFolder, cancellationToken);
         }
         catch (SteamKitWebRequestException e) when (e.StatusCode == HttpStatusCode.ServiceUnavailable)
@@ -54,7 +55,13 @@ public sealed class SteamCommunityDownloadStrategy : IFileDownloadStrategy
             context.Logger.Warning(ex, "Network error while trying to download Steam Community: {Url}", link.Url);
             return DownloadResult.Failed("Network error");
         }
-        catch (Exception e)
+        catch (RipperException e) when (!e.Retryable)
+        {
+            // e.g. Steam is throttling logons: every other file would fail the same way, so stop the rip
+            throw;
+        }
+        // A full disk isn't a per-file failure: let it through so the ripper stops instead of failing every file
+        catch (Exception e) when (!DiskSpaceUtility.IsDiskFull(e))
         {
             context.Logger.Error(e, "Failed to download Steam Community file");
             return DownloadResult.Failed("Failed to download Steam Community file");

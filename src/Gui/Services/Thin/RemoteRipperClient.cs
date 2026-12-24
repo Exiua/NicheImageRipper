@@ -22,6 +22,7 @@ public class RemoteRipperClient : IRipperClient
     public event Action? OnUrlQueueUpdated;
     public event Action<int, int>? OnProgressChanged;
     public event Action<string, int, int>? OnRipProgressChanged;
+    public event Action? OnHistoryUpdated;
 #pragma warning disable CS0067 // Never raised: the backend reports early stops in the log stream
     public event Action<RipStopReason>? OnRipStopped;
     // The backend carries out the queue completion action itself
@@ -37,6 +38,7 @@ public class RemoteRipperClient : IRipperClient
         _backendConnector.ProgressChanged += (current, total) => OnProgressChanged?.Invoke(current, total);
         _backendConnector.RipProgressChanged +=
             (url, current, total) => OnRipProgressChanged?.Invoke(url, current, total);
+        _backendConnector.HistoryUpdated += () => OnHistoryUpdated?.Invoke();
         _backendConnector.LogReceived += GuiLogBridge.Publish; 
     }
     
@@ -126,6 +128,11 @@ public class RemoteRipperClient : IRipperClient
     public Task<string?> SaveQueueToFileAndClear(CancellationToken cancellationToken = default)
     {
         return _backendConnector.SaveQueueToFileAndClearAsync(cancellationToken);
+    }
+
+    public Task<List<string>> QueueUrlsFromEmptyDirectories(CancellationToken cancellationToken = default)
+    {
+        return _backendConnector.QueueUrlsFromEmptyDirectoriesAsync(cancellationToken);
     }
 
     public Task SaveData(CancellationToken cancellationToken = default)

@@ -18,6 +18,7 @@ public sealed class RipperLifetimeService(
         ripper.ProgressChanged += OnProgressChanged;
         ripper.RipProgressChanged += OnRipProgressChanged;
         ripper.QueueUpdated += OnQueueUpdated;
+        ripper.HistoryUpdated += OnHistoryUpdated;
         return Task.CompletedTask;
     }
 
@@ -26,6 +27,7 @@ public sealed class RipperLifetimeService(
         ripper.ProgressChanged -= OnProgressChanged;
         ripper.RipProgressChanged -= OnRipProgressChanged;
         ripper.QueueUpdated -= OnQueueUpdated;
+        ripper.HistoryUpdated -= OnHistoryUpdated;
         logger.LogInformation("Stopping the ripper and saving its state");
         try
         {
@@ -59,5 +61,10 @@ public sealed class RipperLifetimeService(
     private void OnQueueUpdated()
     {
         broadcaster.Broadcast(new WsEnvelope { EventType = WsEventType.QueueUpdate });
+    }
+
+    private void OnHistoryUpdated()
+    {
+        broadcaster.Broadcast(new WsEnvelope { EventType = WsEventType.HistoryUpdate });
     }
 }

@@ -22,6 +22,7 @@ public interface IBackendConnector : IAsyncInitialization
     public event Action? QueueUpdated;
     public event Action<int, int>? ProgressChanged;
     public event Action<string, int, int>? RipProgressChanged;
+    public event Action? HistoryUpdated;
     public event Action<string>? UnknownEventReceived;
 
     public Task<string[]> GetQueueSnapshotAsync(CancellationToken cancellationToken = default);
@@ -40,6 +41,7 @@ public interface IBackendConnector : IAsyncInitialization
     
     public Task LoadUrlsAsync(IEnumerable<string> urls, CancellationToken cancellationToken = default);
     public Task<string?> SaveQueueToFileAndClearAsync(CancellationToken cancellationToken = default);
+    public Task<List<string>> QueueUrlsFromEmptyDirectoriesAsync(CancellationToken cancellationToken = default);
 
     public Task<bool> RipAsync(CancellationToken cancellationToken = default);
     public Task<bool> PauseAsync(CancellationToken cancellationToken = default);

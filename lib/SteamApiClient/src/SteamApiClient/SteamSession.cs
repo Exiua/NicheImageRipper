@@ -29,6 +29,19 @@ internal sealed class SteamSession : IDisposable
     private bool _usedStoredToken;
     private bool _disposed;
 
+    // Completed while connected; replaced on every disconnect
+    private TaskCompletionSource _connectedTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // The credential (password + Steam Guard) sign-in in progress, if any. It outlives individual connections: Steam
+    // drops a connection that hasn't logged on within about a minute (TryAnotherCM), which is often less time than
+    // the user needs to enter a Steam Guard code, so a reconnect resumes this sign-in instead of starting a new one.
+    private Task? _credentialAuth;
+    private int _credentialAuthGeneration;
+
+    // Set when Steam rate-limits logons; logons fail fast until then instead of extending the throttle
+    private DateTimeOffset _throttledUntil = DateTimeOffset.MinValue;
+    private EResult _throttleResult;
+
     public SteamSession(SteamApiClientOptions options)
     {
         _options = options;
@@ -76,6 +89,11 @@ internal sealed class SteamSession : IDisposable
                 return _logonTcs.Task.WaitAsync(cancellationToken);
             }
 
+            if (GetThrottleError() is { } throttled)
+            {
+                return Task.FromException(throttled);
+            }
+
             Logger.Debug("Logging in as {Username}", username);
             _username = username;
             _password = password;
@@ -114,6 +132,11 @@ internal sealed class SteamSession : IDisposable
             if (_logonTcs is { Task.IsCompleted: false })
             {
                 return _logonTcs.Task.WaitAsync(cancellationToken);
+            }
+
+            if (GetThrottleError() is { } throttled)
+            {
+                return Task.FromException(throttled);
             }
 
             Logger.Information("Reconnecting to Steam");
@@ -173,19 +196,30 @@ internal sealed class SteamSession : IDisposable
 
     private async void OnConnected(SteamClient.ConnectedCallback callback)
     {
+        var generation = -1;
         try
         {
             string username;
             string password;
+            bool resuming;
             lock (_gate)
             {
+                _connectedTcs.TrySetResult();
                 username = _username;
                 password = _password;
+                generation = _generation;
+                resuming = _credentialAuth is { IsCompleted: false } && _credentialAuthGeneration == generation;
             }
 
             if (string.IsNullOrEmpty(username))
             {
                 // Logged out while connecting
+                return;
+            }
+
+            if (resuming)
+            {
+                Logger.Information("Connected to Steam; continuing the sign-in already in progress");
                 return;
             }
 
@@ -195,12 +229,9 @@ internal sealed class SteamSession : IDisposable
             var storedMatchesUser = stored is not null && (stored.AccountName.Length == 0 ||
                                                            string.Equals(stored.AccountName, username,
                                                                StringComparison.OrdinalIgnoreCase));
-            string accountName;
-            string refreshToken;
             if (storedMatchesUser && !string.IsNullOrWhiteSpace(stored!.RefreshToken))
             {
-                accountName = stored.AccountName.Length > 0 ? stored.AccountName : username;
-                refreshToken = stored.RefreshToken;
+                var accountName = stored.AccountName.Length > 0 ? stored.AccountName : username;
                 if (stored.AccountName.Length == 0)
                 {
                     _options.TokenStore.Save(stored with { AccountName = accountName });
@@ -210,44 +241,207 @@ internal sealed class SteamSession : IDisposable
                 {
                     _usedStoredToken = true;
                 }
-            }
-            else
-            {
-                var guardData = storedMatchesUser ? stored!.GuardData : null;
-                var authSession = await Client.Authentication.BeginAuthSessionViaCredentialsAsync(
-                    new AuthSessionDetails
-                    {
-                        Username = username, Password = password, IsPersistentSession = true,
-                        GuardData = string.IsNullOrEmpty(guardData) ? null : guardData,
-                        Authenticator = _options.Authenticator,
-                    });
-                Logger.Information("Waiting for logon result...");
-                var pollResponse = await authSession.PollingWaitForResultAsync();
-                accountName = pollResponse.AccountName;
-                refreshToken = pollResponse.RefreshToken;
-                _options.TokenStore.Save(new SteamStoredLogin
+
+                _steamUser.LogOn(new SteamUser.LogOnDetails
                 {
-                    AccountName = accountName,
-                    RefreshToken = refreshToken,
-                    GuardData = pollResponse.NewGuardData ?? guardData ?? "",
+                    Username = accountName, AccessToken = stored.RefreshToken, ShouldRememberPassword = true,
                 });
-                lock (_gate)
-                {
-                    _usedStoredToken = false;
-                }
+                return;
             }
 
-            _steamUser.LogOn(new SteamUser.LogOnDetails
+            var guardData = storedMatchesUser ? stored!.GuardData : null;
+            Task auth;
+            lock (_gate)
             {
-                Username = accountName, AccessToken = refreshToken, ShouldRememberPassword = true,
-            });
+                if (generation != _generation)
+                {
+                    return;
+                }
+
+                auth = Task.Run(() => AuthenticateWithCredentialsAsync(username, password, guardData, generation));
+                _credentialAuth = auth;
+                _credentialAuthGeneration = generation;
+            }
+
+            await auth;
         }
         catch (Exception e)
         {
             Logger.Error(e, "Error while authenticating with Steam");
-            CompleteLogon(e);
+            bool current;
+            lock (_gate)
+            {
+                current = generation == _generation;
+            }
+
+            // A sign-in replaced by a newer logon (or a logout) mustn't fail the one that replaced it
+            if (current)
+            {
+                CompleteLogon(e);
+            }
         }
     }
+
+    /// <summary>
+    /// Signs in with the password and Steam Guard, saves the refresh token, and logs on. Survives the connection being
+    /// replaced partway through by resuming the same Steam auth session, so the user isn't asked for another code and
+    /// Steam doesn't see another password attempt.
+    /// </summary>
+    private async Task AuthenticateWithCredentialsAsync(string username, string password, string? guardData,
+                                                        int generation)
+    {
+        lock (_gate)
+        {
+            if (GetThrottleError() is { } throttled)
+            {
+                throw throttled;
+            }
+        }
+
+        var authenticator = new ReplayingAuthenticator(_options.Authenticator);
+        CredentialsAuthSession authSession;
+        try
+        {
+            authSession = await Client.Authentication.BeginAuthSessionViaCredentialsAsync(new AuthSessionDetails
+            {
+                Username = username, Password = password, IsPersistentSession = true,
+                GuardData = string.IsNullOrEmpty(guardData) ? null : guardData,
+                Authenticator = authenticator,
+            });
+        }
+        catch (AuthenticationException e)
+        {
+            throw ToLogonError(e);
+        }
+
+        Logger.Information("Waiting for Steam Guard confirmation...");
+        AuthPollResult pollResponse;
+        for (var resumes = 0;; resumes++)
+        {
+            try
+            {
+                if (resumes == 0)
+                {
+                    pollResponse = await authSession.PollingWaitForResultAsync();
+                }
+                else
+                {
+                    // The code may have been accepted just before the connection dropped; otherwise send it again
+                    pollResponse = await authSession.PollAuthSessionStatusAsync() ?? await ResendCode();
+                }
+
+                break;
+            }
+            catch (AuthenticationException e)
+            {
+                throw ToLogonError(e);
+            }
+            catch (Exception e) when (IsConnectionFailure(e) && resumes < _options.MaxReconnectAttempts)
+            {
+                Logger.Warning(e, "Lost the Steam connection during sign-in; resuming it once reconnected ({Attempt}/{Max})",
+                    resumes + 1, _options.MaxReconnectAttempts);
+                await WaitForConnectionAsync(generation);
+            }
+        }
+
+        _options.TokenStore.Save(new SteamStoredLogin
+        {
+            AccountName = pollResponse.AccountName,
+            RefreshToken = pollResponse.RefreshToken,
+            GuardData = pollResponse.NewGuardData ?? guardData ?? "",
+        });
+        Logger.Information("Steam sign-in confirmed; saved the refresh token");
+
+        bool logOnNow;
+        lock (_gate)
+        {
+            if (generation != _generation)
+            {
+                return;
+            }
+
+            // From here a new connection logs on with the saved token, like any other reconnect
+            _credentialAuth = null;
+            _usedStoredToken = false;
+            logOnNow = _connectedTcs.Task.IsCompleted;
+        }
+
+        if (logOnNow)
+        {
+            _steamUser.LogOn(new SteamUser.LogOnDetails
+            {
+                Username = pollResponse.AccountName, AccessToken = pollResponse.RefreshToken,
+                ShouldRememberPassword = true,
+            });
+        }
+
+        return;
+
+        async Task<AuthPollResult> ResendCode()
+        {
+            authenticator.ReplayLastCode();
+            return await authSession.PollingWaitForResultAsync();
+        }
+    }
+
+    /// <summary>Waits until connected again, failing if the logon was given up on or replaced meanwhile.</summary>
+    private async Task WaitForConnectionAsync(int generation)
+    {
+        Task connected;
+        Task logon;
+        lock (_gate)
+        {
+            if (_disposed || generation != _generation || _logonTcs is null)
+            {
+                throw new SteamApiException("Logon was superseded by a newer logon.");
+            }
+
+            connected = _connectedTcs.Task;
+            logon = _logonTcs.Task;
+        }
+
+        await Task.WhenAny(connected, logon);
+        if (!connected.IsCompleted)
+        {
+            // Reconnecting failed and the logon was failed with the reason
+            await logon;
+            throw new SteamApiException("Lost connection to Steam during sign-in.");
+        }
+    }
+
+    private static bool IsConnectionFailure(Exception e) =>
+        e is not (SteamApiException or InvalidOperationException or NotImplementedException or ArgumentException);
+
+    private SteamApiException ToLogonError(AuthenticationException e)
+    {
+        if (e.Result is EResult.RateLimitExceeded or EResult.AccountLoginDeniedThrottle)
+        {
+            RecordThrottle(e.Result);
+        }
+
+        return new SteamApiException($"Steam login failed: {e.Result}", e.Result, e);
+    }
+
+    private void RecordThrottle(EResult result)
+    {
+        DateTimeOffset until;
+        lock (_gate)
+        {
+            _throttleResult = result;
+            _throttledUntil = until = DateTimeOffset.Now + _options.LogonThrottleCooldown;
+        }
+
+        Logger.Warning("Steam is rate-limiting logons for this account ({Result}); not trying again until {Until:t}",
+            result, until);
+    }
+
+    /// <summary>The error to fail a logon with while Steam is throttling us. Must be called while holding <see cref="_gate"/>.</summary>
+    private SteamApiException? GetThrottleError() =>
+        DateTimeOffset.Now < _throttledUntil
+            ? new SteamApiException(
+                $"Steam is rate-limiting logons for this account ({_throttleResult}). Not trying again until " +
+                $"{_throttledUntil:t}; further attempts before then only extend the block.", _throttleResult)
+            : null;
 
     private void OnLoggedOn(SteamUser.LoggedOnCallback callback)
     {
@@ -282,6 +476,11 @@ internal sealed class SteamSession : IDisposable
             return;
         }
 
+        if (callback.Result is EResult.RateLimitExceeded or EResult.AccountLoginDeniedThrottle)
+        {
+            RecordThrottle(callback.Result);
+        }
+
         Logger.Error("Unable to logon to Steam: {Result} / {ExtendedResult}", callback.Result,
             callback.ExtendedResult);
         CompleteLogon(new SteamApiException($"Steam login failed: {callback.Result}", callback.Result));
@@ -290,6 +489,14 @@ internal sealed class SteamSession : IDisposable
     private void OnDisconnected(SteamClient.DisconnectedCallback callback)
     {
         Logger.Information("Disconnected from Steam (user initiated: {UserInitiated})", callback.UserInitiated);
+        lock (_gate)
+        {
+            if (_connectedTcs.Task.IsCompleted)
+            {
+                _connectedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+
         if (callback.UserInitiated)
         {
             return;

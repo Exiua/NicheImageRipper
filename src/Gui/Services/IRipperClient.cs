@@ -18,6 +18,9 @@ public interface IRipperClient : IAsyncInitialization, IDisposable
     /// <summary>Progress of one rip: its URL, files done, and files to download.</summary>
     public event Action<string, int, int>? OnRipProgressChanged;
 
+    /// <summary>Raised after a finished rip has been added to the history.</summary>
+    public event Action? OnHistoryUpdated;
+
     /// <summary>
     ///     Raised when ripping stops before the queue is finished (e.g. the disk is full). The thin client doesn't
     ///     raise it: the backend reports the stop in the log stream instead.
@@ -68,6 +71,9 @@ public interface IRipperClient : IAsyncInitialization, IDisposable
     /// <summary>Saves the queue to a new unfinished-rip file, clears the queue, and starts a fresh unfinished file.</summary>
     /// <returns>Path of the saved file (on the backend for the thin client), or null if the queue was empty</returns>
     public Task<string?> SaveQueueToFileAndClear(CancellationToken cancellationToken = default);
+    /// <summary>Queues the history URL of every empty folder in the save path (the backend's, for the thin client).</summary>
+    /// <returns>The URLs that were queued</returns>
+    public Task<List<string>> QueueUrlsFromEmptyDirectories(CancellationToken cancellationToken = default);
     public Task SaveData(CancellationToken cancellationToken = default);
     public Task<Version> GetCoreVersion(CancellationToken cancellationToken = default);
     public Task<UpdateCheckResponse> CheckForUpdate(CancellationToken cancellationToken = default);

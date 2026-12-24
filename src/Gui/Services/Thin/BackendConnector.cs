@@ -48,6 +48,7 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
     public event Action? QueueUpdated;
     public event Action<int, int>? ProgressChanged;
     public event Action<string, int, int>? RipProgressChanged;
+    public event Action? HistoryUpdated;
     public event Action<string>? UnknownEventReceived;
 
     private void EnsureConfigured()
@@ -127,6 +128,11 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
     {
         var response = await SendAsync<SavedQueueResponse>(HttpMethod.Post, "api/queue/save-and-clear", cancellationToken);
         return response.Path;
+    }
+
+    public Task<List<string>> QueueUrlsFromEmptyDirectoriesAsync(CancellationToken cancellationToken = default)
+    {
+        return SendAsync<List<string>>(HttpMethod.Post, "api/queue/from-empty-folders", cancellationToken);
     }
 
     public async Task<string?> GetCurrentUrlAsync(CancellationToken cancellationToken = default)
@@ -373,6 +379,12 @@ public class BackendConnector(HttpClient httpClient) : IBackendConnector, IDispo
                     case WsEventType.QueueUpdate:
                     {
                         QueueUpdated?.Invoke();
+                        break;
+                    }
+
+                    case WsEventType.HistoryUpdate:
+                    {
+                        HistoryUpdated?.Invoke();
                         break;
                     }
 
