@@ -36,7 +36,7 @@ public sealed class PmvHavenClient : IDisposable
     /// <param name="cancellationToken">A token to cancel the operation</param>
     public async Task<PmvHavenVideoDetails> GetVideoInfo(string id, CancellationToken cancellationToken = default)
     {
-        var url = $"{ApiBase}/video/{Uri.EscapeDataString(id)}";
+        var url = $"{ApiBase}/videos/{Uri.EscapeDataString(id)}";
         var response = await GetAsync<PmvHavenVideoResponse>(url, $"video {id}", cancellationToken);
         return response.Data ?? throw new RipperException($"PmvHaven returned no data for video {id}.");
     }

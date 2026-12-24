@@ -18,8 +18,21 @@ public sealed class RateLimitingHandler : DelegatingHandler
     }
 
     /// <summary>An <see cref="HttpClient"/> whose requests are rate limited, optionally wrapping a configured handler.</summary>
-    public static HttpClient CreateClient(HttpMessageHandler? innerHandler = null) =>
-        new(innerHandler is null ? new RateLimitingHandler() : new RateLimitingHandler(innerHandler));
+    public static HttpClient CreateClient(HttpMessageHandler? innerHandler = null, Dictionary<string, string>? defaultHeaders = null)
+    {
+        var client = new HttpClient(innerHandler is null ? new RateLimitingHandler() : new RateLimitingHandler(innerHandler));
+        if (defaultHeaders is null)
+        {
+            return client;
+        }
+
+        foreach (var (key, value) in defaultHeaders)
+        {
+            client.DefaultRequestHeaders.TryAddWithoutValidation(key, value);
+        }
+
+        return client;
+    }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
                                                                  CancellationToken cancellationToken)

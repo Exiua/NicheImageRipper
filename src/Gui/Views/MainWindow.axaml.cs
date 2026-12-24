@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reactive;
 using System.Reactive.Disposables;
@@ -17,6 +18,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging;
 using NicheImageRipper.Core.Enums;
+using NicheImageRipper.Core.DataStructures;
 using NicheImageRipper.Core.History;
 using NicheImageRipper.Gui.Services;
 using NicheImageRipper.Gui.Services.Shared;
@@ -29,8 +31,7 @@ namespace NicheImageRipper.Gui.Views;
 public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
 {
     private readonly ITaskbarProgressService _taskbarProgressService;
-    private Key _lastKeyPressed;
-    private bool _copyReady;
+    private DataGridColumn? _historyContextColumn;
     private IntPtr _windowHandle;
     private readonly ILogger<MainWindow> _logger;
     private readonly ISnackbar _snackbar;
@@ -49,6 +50,8 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
         InitializeComponent();
         TitleBarTheme.Attach(this);
         Focusable = true;
+        HistoryGrid.AddHandler(PointerPressedEvent, HistoryGrid_OnPointerPressed, RoutingStrategies.Tunnel,
+            handledEventsToo: true);
         viewModel.OnNotification += Show;
         _logRefreshTimer = new DispatcherTimer(LogRefreshInterval, DispatcherPriority.Background,
             (_, _) => RefreshLogText());
@@ -497,41 +500,122 @@ public partial class MainWindow : ReactiveWindow<MainWindowViewModelBase>
         }
     }
 
-    private void HistoryDataGrid_OnKeyUp(object? sender, KeyEventArgs e)
+    private void HistoryDataGrid_OnKeyDown(object? sender, KeyEventArgs e)
     {
-        _logger.LogDebug("Key Up: {Key}", e.Key);
-        if (sender is not DataGrid dataGrid)
+        if (e.Key != Key.C || !e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             return;
         }
 
-        _copyReady = _lastKeyPressed switch
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
         {
-            Key.LeftCtrl or Key.RightCtrl => e.Key == Key.C,
-            Key.C => e.Key is Key.LeftCtrl or Key.RightCtrl,
-            _ => _copyReady
+            CopyHistory(FormatHistoryRow);
+        }
+        else
+        {
+            var column = HistoryGrid.CurrentColumn;
+            CopyHistory(entry => HistoryColumnValue(entry, column));
+        }
+
+        e.Handled = true;
+    }
+
+    private void HistoryGrid_OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(HistoryGrid).Properties.IsRightButtonPressed ||
+            e.Source is not Visual source)
+        {
+            return;
+        }
+
+        var row = source.FindAncestorOfType<DataGridRow>(includeSelf: true);
+        var cell = source.FindAncestorOfType<DataGridCell>(includeSelf: true);
+        if (row?.DataContext is not HistoryEntry entry)
+        {
+            return;
+        }
+
+        _historyContextColumn = cell is null
+            ? null
+            : HistoryGrid.Columns.FirstOrDefault(c => ReferenceEquals(c.GetCellContent(row), cell.Content));
+
+        // Right-clicking a row outside the selection acts on that row alone, like a file manager
+        if (!HistoryGrid.SelectedItems.Contains(entry))
+        {
+            HistoryGrid.SelectedItem = entry;
+        }
+    }
+
+    private void CopyHistoryCell_OnClick(object? sender, RoutedEventArgs e)
+    {
+        var column = _historyContextColumn ?? HistoryGrid.CurrentColumn;
+        CopyHistory(entry => HistoryColumnValue(entry, column));
+    }
+
+    private void CopyHistoryUrl_OnClick(object? sender, RoutedEventArgs e) => CopyHistory(entry => entry.Url);
+
+    private void CopyHistoryName_OnClick(object? sender, RoutedEventArgs e) =>
+        CopyHistory(entry => entry.DirectoryName);
+
+    private void CopyHistoryRow_OnClick(object? sender, RoutedEventArgs e) => CopyHistory(FormatHistoryRow);
+
+    private void CopyHistory(Func<HistoryEntry, string> selector)
+    {
+        var history = ViewModel!.History;
+        var entries = HistoryGrid.SelectedItems.OfType<HistoryEntry>()
+                                 .OrderBy(history.IndexOf)
+                                 .Select(selector)
+                                 .ToList();
+        CopyLines(entries);
+    }
+
+    private static string FormatHistoryRow(HistoryEntry entry) =>
+        string.Join('\t', entry.DirectoryName, entry.Url, entry.Date, entry.NumUrls);
+
+    private static string HistoryColumnValue(HistoryEntry entry, DataGridColumn? column) =>
+        (column?.Tag as string) switch
+        {
+            "HistoryName" => entry.DirectoryName,
+            "HistoryDate" => entry.Date.ToString(),
+            "HistoryCount" => entry.NumUrls.ToString(),
+            // The URL column, the Action column and no column at all
+            _ => entry.Url
         };
-        _logger.LogDebug("Copy Ready: {CopyReady}", _copyReady);
-        _lastKeyPressed = e.Key;
-        if (_copyReady)
+
+    private void UrlQueue_OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.C && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
-            var descendants = dataGrid.GetVisualDescendants();
-            foreach (var cell in descendants.OfType<DataGridCell>())
-            {
-                if (!cell.Classes.Contains(":selected"))
-                {
-                    continue;
-                }
+            CopySelectedQueueUrls();
+            e.Handled = true;
+        }
+    }
 
-                var textBlock = cell.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault();
-                if (textBlock is not null)
-                {
-                    _logger.LogDebug("Copy: {Text}", textBlock.Text);
-                    Clipboard?.SetTextAsync(textBlock.Text).Wait();
-                }
-            }
+    private void CopyQueueUrls_OnClick(object? sender, RoutedEventArgs e) => CopySelectedQueueUrls();
 
-            _copyReady = false;
+    private void CopyAllQueueUrls_OnClick(object? sender, RoutedEventArgs e) => CopyLines(ViewModel!.UrlQueue.ToList());
+
+    private void CopySelectedQueueUrls()
+    {
+        var queue = ViewModel!.UrlQueue;
+        // SelectedUrls is in click order; copy in queue order instead
+        CopyLines(ViewModel.SelectedUrls.OrderBy(queue.IndexOf).ToList());
+    }
+
+    private async void CopyLines(IReadOnlyCollection<string> lines)
+    {
+        if (lines.Count == 0 || Clipboard is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await Clipboard.SetTextAsync(string.Join(Environment.NewLine, lines));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to copy to the clipboard");
         }
     }
 

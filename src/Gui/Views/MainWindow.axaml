@@ -204,10 +204,21 @@
                     </StackPanel>
                     <ListBox Grid.Row="2" x:Name="UrlQueue" SelectionMode="Multiple" CornerRadius="6"
                              BorderThickness="1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-                             ItemsSource="{Binding UrlQueue}" SelectedItems="{Binding SelectedUrls, Mode=OneWay}">
+                             ItemsSource="{Binding UrlQueue}" SelectedItems="{Binding SelectedUrls, Mode=OneWay}"
+                             KeyDown="UrlQueue_OnKeyDown">
                         <ListBox.KeyBindings>
                             <KeyBinding Gesture="Delete" Command="{Binding DequeueUrlsCommand}" />
                         </ListBox.KeyBindings>
+                        <ListBox.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Copy URL" InputGesture="Ctrl+C" Click="CopyQueueUrls_OnClick"
+                                          IsEnabled="{Binding HasSelectedUrls}" />
+                                <MenuItem Header="Copy all URLs" Click="CopyAllQueueUrls_OnClick"
+                                          IsEnabled="{Binding HasQueuedUrls}" />
+                                <Separator />
+                                <MenuItem Header="Remove" InputGesture="Delete" Command="{Binding DequeueUrlsCommand}" />
+                            </ContextMenu>
+                        </ListBox.ContextMenu>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="x:String">
                                 <TextBlock Text="{Binding}" FontFamily="{StaticResource MonospaceFont}" FontSize="13"
@@ -241,14 +252,25 @@
                         </StackPanel>
                     </Grid>
                     <DataGrid Grid.Row="1" Margin="0,0,0,8" ItemsSource="{Binding History}"
+                              x:Name="HistoryGrid"
                               IsReadOnly="True"
-                              KeyUp="HistoryDataGrid_OnKeyUp"
+                              SelectionMode="Extended"
+                              ClipboardCopyMode="None"
+                              KeyDown="HistoryDataGrid_OnKeyDown"
                               CanUserReorderColumns="False"
                               CanUserResizeColumns="True"
                               CanUserSortColumns="False"
                               GridLinesVisibility="Horizontal"
                               CornerRadius="6"
                               BorderThickness="1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+                        <DataGrid.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Copy cell" InputGesture="Ctrl+C" Click="CopyHistoryCell_OnClick" />
+                                <MenuItem Header="Copy URL" Click="CopyHistoryUrl_OnClick" />
+                                <MenuItem Header="Copy name" Click="CopyHistoryName_OnClick" />
+                                <MenuItem Header="Copy row" InputGesture="Ctrl+Shift+C" Click="CopyHistoryRow_OnClick" />
+                            </ContextMenu>
+                        </DataGrid.ContextMenu>
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Name" Binding="{Binding DirectoryName}"
                                                 Width="{Binding NameWidth}" Tag="HistoryName"

@@ -129,7 +129,7 @@ public abstract class HtmlParser : IDisposable
     protected HtmlParser(WebDriver driver, Dictionary<string, string> requestHeaders,
                          FilenameScheme filenameScheme = FilenameScheme.Original)
     {
-        HttpClient = RateLimitingHandler.CreateClient();
+        HttpClient = RateLimitingHandler.CreateClient(defaultHeaders: new Dictionary<string, string> { ["User-Agent"] = Config.UserAgent });
         WebDriver = driver;
         RequestHeaders = requestHeaders;
         FilenameScheme = filenameScheme;
