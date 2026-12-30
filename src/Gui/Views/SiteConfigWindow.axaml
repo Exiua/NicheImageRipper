@@ -229,7 +229,7 @@
 
                 <TextBlock Text="Post-Process Script:" />
                 <Grid ColumnDefinitions="*,Auto">
-                    <TextBox Grid.Column="0" Text="{Binding PostProcessScript}" PlaceholderText="Path to script run after a rip completes" />
+                    <TextBox Grid.Column="0" Text="{Binding PostProcessScript}" PlaceholderText="Script path or program on PATH, run after a rip completes" />
                     <Button Grid.Column="1" Margin="5,0,0,0" Click="BrowsePostProcessScript"
                             ToolTip.Tip="Pick the script to run after a rip from this site completes">Browse</Button>
                 </Grid>

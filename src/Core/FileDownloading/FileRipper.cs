@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Diagnostics;
 using NicheImageRipper.Core.GalleryUpdates;
 using NicheImageRipper.Core.DataStructures;
@@ -265,7 +266,7 @@ public class FileRipper : IUrlRipper
         OnProgressChanged?.Invoke(0, 0); // Indeterminate progress at the start
 
         _failures.Clear();
-        GivenUrl = Core.NicheImageRipper.NormalizeUrl(url);
+        GivenUrl = NicheImageRipper.NormalizeUrl(url);
         (SiteName, SleepTime) = Core.Utility.UrlUtility.SiteCheck(GivenUrl, RequestHeaders);
         OmitDownloadReferer = Core.Utility.UrlUtility.OmitsDownloadReferer(GivenUrl);
         Logger.Debug("Site Name: {SiteName}", SiteName);
@@ -608,15 +609,13 @@ public class FileRipper : IUrlRipper
     /// <summary>
     ///     Runs after the download-mode dispatch completes without throwing: clears resumable state, checks the
     ///     failure threshold (clearing the cached partial save if configured to), extracts archives if requested,
-    ///     writes out a failed-downloads log, and reports final stats.
+    ///     writes out a failed-downloads log, runs the post-process script, and reports final stats.
     /// </summary>
     /// <exception cref="RipperException">More than <see cref="FailureThreshold"/> of files failed to download.</exception>
     private async Task FinalizeRip(string fullPath, DownloadStats downloadStats,
                                    CancellationToken cancellationToken = default)
     {
         RipResumeStore.Clear(GivenUrl); // Existence of rip state indicates incomplete rip
-
-        await PostProcessDirectoryLevel(fullPath, cancellationToken);
 
         if (((double)downloadStats.FailedDownloadsCount) / FolderInfo.NumUrls > FailureThreshold)
         {
@@ -644,6 +643,9 @@ public class FileRipper : IUrlRipper
             var failedPath = Path.Combine(fullPath, "failedDownloads.txt");
             await File.WriteAllTextAsync(failedPath, failedDownloads, cancellationToken);
         }
+
+        // Last, so the script sees extracted archives and failedDownloads.txt, and doesn't run on a failed rip
+        await PostProcessDirectoryLevel(fullPath, cancellationToken);
 
         var downloadResults = downloadStats.GetStats(FolderInfo.NumUrls);
         Logger.Information("{Results:l}", downloadResults);
@@ -1140,7 +1142,7 @@ public class FileRipper : IUrlRipper
             if (siteConfig is not null)
             {
                 var scriptPath = siteConfig.PostProcessScript;
-                if (!string.IsNullOrEmpty(scriptPath) && File.Exists(scriptPath))
+                if (!string.IsNullOrWhiteSpace(scriptPath))
                 {
                     Logger.Information("Running post-process script: {ScriptPath}", scriptPath);
                     var processStartInfo = new ProcessStartInfo
@@ -1155,7 +1157,16 @@ public class FileRipper : IUrlRipper
 
                     using var process = new Process();
                     process.StartInfo = processStartInfo;
-                    process.Start();
+                    // No File.Exists check: starting the process resolves a bare program name through PATH
+                    try
+                    {
+                        process.Start();
+                    }
+                    catch (Win32Exception e)
+                    {
+                        Logger.Warning(e, "Post-process script couldn't be started: {ScriptPath}", scriptPath);
+                        return;
+                    }
 
                     var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
                     var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
@@ -1179,7 +1190,7 @@ public class FileRipper : IUrlRipper
                 }
                 else
                 {
-                    Logger.Warning("Post-process script not found or path is empty: {ScriptPath}", scriptPath);
+                    Logger.Warning("Post-process script is turned on but no script is set for {SiteName}", SiteName);
                 }
             }
         }
