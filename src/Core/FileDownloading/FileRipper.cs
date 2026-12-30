@@ -1141,19 +1141,21 @@ public class FileRipper : IUrlRipper
             var siteConfig = Config.GetSiteConfig(SiteName);
             if (siteConfig is not null)
             {
-                var scriptPath = siteConfig.PostProcessScript;
-                if (!string.IsNullOrWhiteSpace(scriptPath))
+                if (PostProcessCommand.Build(siteConfig.PostProcessScript, directoryPath) is ({ } program, { } arguments))
                 {
-                    Logger.Information("Running post-process script: {ScriptPath}", scriptPath);
+                    Logger.Information("Running post-process script: {Program} {Arguments}", program, arguments);
                     var processStartInfo = new ProcessStartInfo
                     {
-                        FileName = scriptPath,
-                        ArgumentList = { directoryPath },
+                        FileName = program,
                         RedirectStandardOutput = true,
                         RedirectStandardError = true,
                         UseShellExecute = false,
                         CreateNoWindow = true
                     };
+                    foreach (var argument in arguments)
+                    {
+                        processStartInfo.ArgumentList.Add(argument);
+                    }
 
                     using var process = new Process();
                     process.StartInfo = processStartInfo;
@@ -1164,7 +1166,7 @@ public class FileRipper : IUrlRipper
                     }
                     catch (Win32Exception e)
                     {
-                        Logger.Warning(e, "Post-process script couldn't be started: {ScriptPath}", scriptPath);
+                        Logger.Warning(e, "Post-process script couldn't be started: {Program}", program);
                         return;
                     }
 

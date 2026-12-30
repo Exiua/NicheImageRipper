@@ -1,8 +1,10 @@
 using System;
 using System.IO;
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using NicheImageRipper.Core.FileDownloading;
 using NicheImageRipper.Gui.Services.Shared;
 using NicheImageRipper.Gui.ViewModels;
 
@@ -41,7 +43,9 @@ public partial class SiteConfigWindow : Window
                 return;
             }
 
-            var currentDirectory = Path.GetDirectoryName(site.PostProcessScript);
+            // The setting is a command line: the program is its first part
+            var parts = PostProcessCommand.Parse(site.PostProcessScript);
+            var currentDirectory = parts.Count > 0 ? Path.GetDirectoryName(parts[0]) : null;
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
                 Title = $"Select Post-Process Script for {site.Name}",
@@ -55,7 +59,9 @@ public partial class SiteConfigWindow : Window
                 return;
             }
 
-            site.PostProcessScript = files[0].TryGetLocalPath() ?? Uri.UnescapeDataString(files[0].Path.AbsolutePath);
+            var picked = files[0].TryGetLocalPath() ?? Uri.UnescapeDataString(files[0].Path.AbsolutePath);
+            // Replace only the program, keeping any arguments already typed
+            site.PostProcessScript = PostProcessCommand.Join([picked, ..parts.Skip(1)]);
         }
         catch (Exception exception)
         {
